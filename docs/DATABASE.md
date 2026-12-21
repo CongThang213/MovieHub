@@ -128,6 +128,22 @@ Kết quả đo: 20 request đồng thời → luôn đúng 1×201 + 19×409; kh
 
 Cả hai đường nâng cấp (database mới và database schema cũ có dữ liệu) đều có test trong `tests/test_migrations.py`.
 
-## Chưa kiểm chứng
+## Model lệch schema thật (đã chạy so sánh)
 
-- Chưa chạy `alembic check` hoàn chỉnh nên chưa biết còn chỗ nào model lệch schema thật ngoài các chỗ đã nêu.
+`migrations/env.py` trước đây không import các entity nên `alembic check`/autogenerate thấy `target_metadata` rỗng
+(đã sửa). Sau khi sửa, so sánh model với database tạo từ `alembic upgrade head` cho 69 khác biệt:
+
+| Loại | Số | Ý nghĩa |
+|---|---|---|
+| `modify_nullable` | 26 | Model khai báo `NOT NULL` (kiểu `Mapped[str]`) nhưng cột trong DB cho phép NULL (đa số là FK, ví dụ `showtimes.hall_id`, `payments.booking_id`). DB lỏng hơn model. |
+| `remove_index` | 34 | Index `idx_*` có trong migration nhưng model không khai báo. Vô hại (DB vẫn có index). |
+| `add_index` | 4 | Model khai báo `index=True` ở `casts`, `film_formats` nhưng migration không tạo index đó. |
+| `modify_type` | 3 | Khác biểu diễn enum/TEXT (`images.type`, `film_promotions.type`, `casts.biography`), không đổi hành vi. |
+| `remove_column` | 1 | `genres.description` có trong DB, model không có. |
+| `remove_constraint` | 1 | `films.title` unique có trong DB, model không khai báo. |
+
+Điểm đáng chú ý nhất: **`film_formats.name`** model khai báo `unique=True` nhưng DB **không có** unique
+(cùng loại lỗi với `users.email`, đã sửa ở `c4e8a1d7f2b6`). Chưa sửa vì use case tạo format chưa xử lý lỗi trùng
+và thêm unique sẽ biến việc tạo trùng thành lỗi 500.
+
+Các khác biệt này chưa được sửa hết; `alembic check` hiện vẫn báo có thay đổi.
