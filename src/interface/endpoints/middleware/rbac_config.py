@@ -25,7 +25,7 @@ CUSTOMER_RESOURCES = {
     # Ownership (own bookings only) is enforced in the booking routes.
     "bookings": ["read", "write"],
     "payments": ["read", "write"],
-    "reviews": ["read", "write", "update"],
+    "reviews": ["read", "write", "update", "delete"],  # ownership enforced in the route
     "images": ["write"],
     "seat_booking": ["read", "write"],
     "voucher_validation": ["write"],

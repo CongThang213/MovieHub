@@ -26,7 +26,7 @@ Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trú
 - **Xác thực JWT tự viết**: access 15 phút, refresh xoay vòng + phát hiện dùng lại, blacklist Redis,
   bcrypt, rate limit bằng Redis. Vai trò đọc từ DB mỗi request. Xem [docs/AUTH.md](docs/AUTH.md).
 - **RBAC mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
-- **141 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
+- **145 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
   (DB mới và DB schema cũ có dữ liệu). CI bằng GitHub Actions (ruff + pytest).
 
 ## Chạy thử nhanh (Docker)
@@ -132,7 +132,7 @@ ruff check .
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `pytest -q` | 141 test pass (~60 giây, máy phát triển Windows 11) |
+| `pytest -q` | 145 test pass (~60 giây, máy phát triển Windows 11) |
 | 20 request đồng thời đặt cùng 1 ghế (3 ghế khác nhau) | mỗi lần đúng **1 × 201 và 19 × 409**; DB có đúng 1 dòng active |
 | Cùng thí nghiệm khi bỏ unique index (đối chứng) | **15** và **9** (trên 20) request cùng thành công cho 1 ghế |
 | Code gốc (trước khi sửa), 20 request đồng thời | **2** request cùng thành công cho 1 ghế |
@@ -165,8 +165,9 @@ phòng, thể loại... `GET /bookings/` (toàn bộ) chỉ admin; xem booking/p
 - **Cloudinary, MailerSend và sandbox VNPay thật chưa kiểm chứng.** IPN được test bằng request tự ký theo thuật toán
   VNPay (`tests/test_payment_ipn.py`), tức là kiểm tra handler của tôi, không phải cuộc gọi từ VNPay. Chưa đối chiếu với tài liệu/sandbox
   về các mã phản hồi và định dạng ngày.
-- Chưa có test cho: sửa/xóa đánh giá của người khác, upload ảnh, voucher.
-  Quyền sở hữu của đánh giá chưa được kiểm chứng.
+- Chưa có test cho: upload ảnh, voucher. (Quyền sở hữu đánh giá đã có test; khi viết test phát hiện customer không xóa được
+  đánh giá của chính mình do thiếu quyền `delete` trong RBAC, đã sửa.)
+- Tạo suất chiếu với `hall_id` không tồn tại trả lỗi 500 (vi phạm FK chưa được chuyển thành 4xx).
 - Chỉ có hai vai trò: `ADMIN`, `CUSTOMER` (đã bỏ `STAFF`). Bảng `cities` chưa có API (chỉ seed bằng SQL).
 - Router/use case `film_cast` và `film_trailer` có mã nhưng chưa có route; `PATCH/DELETE /films/{id}` chưa có.
 - Rate limit chỉ áp cho `/auth/register|login|refresh`. Chưa có cache lịch chiếu hay đo hiệu năng.
