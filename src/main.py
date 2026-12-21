@@ -204,3 +204,43 @@ app.include_router(payment_method_router)
 @app.get("/")
 async def root():
     return {"message": "Welcome to the SeatSync API. See /docs for API documentation."}
+
+
+def _custom_openapi():
+    """Document the Bearer requirement on every non-public operation.
+
+    Only a few routes declare an auth dependency in code (authentication itself is done by
+    AuthMiddleware), so by default Swagger UI would not send the token for the others and
+    they would answer 401 even after "Authorize". The rule is the same one the middleware
+    uses (rbac_config.is_public_route), so docs and behaviour cannot drift apart.
+    """
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+
+    from src.interface.endpoints.middleware.rbac_config import is_public_route
+
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})["HTTPBearer"] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+    }
+    for path, operations in schema["paths"].items():
+        for method, operation in operations.items():
+            if method not in ("get", "post", "put", "patch", "delete"):
+                continue
+            if is_public_route(path, method):
+                operation.pop("security", None)
+            else:
+                operation["security"] = [{"HTTPBearer": []}]
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _custom_openapi
