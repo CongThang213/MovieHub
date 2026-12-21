@@ -2,7 +2,7 @@
 
 Uses a dedicated PostgreSQL + Redis (see docker-compose.test.yml), NEVER the dev
 database: the suite refuses to run unless the database name ends with "_test".
-Auth is the opt-in fake auth (Bearer fake:<uid>:<email>:<role>).
+Auth uses real JWT logins of the seeded demo accounts (see the fixtures below).
 """
 import asyncio
 import os

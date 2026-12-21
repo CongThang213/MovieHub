@@ -1,24 +1,29 @@
 # MovieHub API
 
 Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trúc nhiều tầng
-(domain → application → infrastructure → interface). Dự án tập trung vào phần khó nhất của
-hệ thống đặt vé: **không để hai người đặt trùng một ghế**, kể cả khi họ bấm cùng lúc.
+(domain → application → infrastructure → interface).
 
-> **Trạng thái:** chỉ có backend (chưa có giao diện). Đây là dự án học tập/portfolio, chưa
-> chạy production. Xem mục [Giới hạn đã biết](#giới-hạn-đã-biết) trước khi đánh giá.
+> **Nguồn gốc dự án (nói thật):** đây là codebase tôi viết từ vài năm trước. Gần đây tôi đã
+> **rà soát lại, sửa lỗi bảo mật và lỗi đặt trùng ghế, thay hệ thống xác thực bằng JWT tự viết,
+> thêm Docker/test/CI/tài liệu**. Phần có chủ đích sửa được ghi rõ ở dưới; không phải mọi thứ
+> đều được viết lại từ đầu.
+>
+> **Trạng thái:** chỉ có backend (chưa có giao diện), dự án học tập/portfolio, chưa chạy production.
+> Xem [Giới hạn đã biết](#giới-hạn-đã-biết).
 
 ## Điểm chính
 
-- **105 endpoint HTTP** (+1 WebSocket), 26 bảng, 109 use case.
-  Phim, thể loại, rạp, phòng chiếu + sơ đồ ghế, lịch chiếu, voucher, đánh giá, banner,
-  đặt vé, thanh toán (VNPay), giữ ghế tạm thời qua Redis.
+- **108 endpoint HTTP** (+1 WebSocket), 26 bảng, 111 use case, 9 migration.
 - **Chống đặt trùng ghế ở tầng database**: unique index một phần
-  `(showtime_id, seat_id) WHERE active` trên `booking_seats`. Người thua nhận `409`.
-- **Giữ ghế có thời hạn**: booking chưa thanh toán giữ ghế `BOOKING_HOLD_MINUTES` phút
-  (mặc định 15), sau đó tự hết hạn (kiểm tra khi đặt vé + job nền mỗi 60 giây).
-- **Xác thực + phân quyền (RBAC) mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
-- **48 test tự động** (pytest) chạy trên database test riêng, có test mô phỏng 20 người
-  đặt cùng một ghế. CI bằng GitHub Actions (ruff + pytest).
+  `(showtime_id, seat_id) WHERE active` trên `booking_seats`; người thua nhận `409`.
+  Giải thích: [docs/DATABASE.md](docs/DATABASE.md).
+- **Giữ ghế có thời hạn**: booking chưa thanh toán giữ ghế `BOOKING_HOLD_MINUTES` phút (mặc định 15),
+  hết hạn khi đặt vé + job nền mỗi 60 giây.
+- **Xác thực JWT tự viết**: access 15 phút, refresh xoay vòng + phát hiện dùng lại, blacklist Redis,
+  bcrypt, rate limit bằng Redis. Vai trò đọc từ DB mỗi request. Xem [docs/AUTH.md](docs/AUTH.md).
+- **RBAC mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
+- **128 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
+  (DB mới và DB schema cũ có dữ liệu). CI bằng GitHub Actions (ruff + pytest).
 
 ## Chạy thử nhanh (Docker)
 
@@ -26,46 +31,35 @@ Yêu cầu: Docker + Docker Compose.
 
 ```bash
 docker compose up --build                      # API + PostgreSQL 16 + Redis 7, tự chạy migration
-docker compose exec api python -m scripts.seed # dữ liệu mẫu: 3 phim, 1 phòng 24 ghế, 9 suất chiếu
+docker compose exec api python -m scripts.seed # dữ liệu mẫu + 3 tài khoản demo
 # Swagger UI: http://localhost:8000/docs   (đổi cổng: API_PORT=8010 docker compose up --build)
 ```
 
-Compose bật **auth giả lập** (xem bên dưới) nên chạy được mà không cần Firebase. Token demo:
+Tài khoản demo (**chỉ để dev**, mật khẩu nằm trong `scripts/seed.py`): `admin@example.com`,
+`user1@example.com`, `user2@example.com`. Seed từ chối chạy ở production nếu không đặt
+`SEED_ADMIN_PASSWORD`/`SEED_USER_PASSWORD`.
 
 ```bash
-ADMIN="Authorization: Bearer fake:demo-admin:admin@example.com:admin"
-USER="Authorization: Bearer fake:demo-user-1:user1@example.com:customer"
-
-curl localhost:8000/films/                                   # công khai
-curl -H "$USER" localhost:8000/halls/hall-1/layout           # sơ đồ ghế
-curl -X POST -H "$USER" -H 'content-type: application/json' \
+# đăng nhập (dùng mật khẩu dev trong scripts/seed.py)
+curl -X POST localhost:8000/auth/login -H 'content-type: application/json' \
+  -d '{"email":"user1@example.com","password":"<mật khẩu dev>"}'
+# -> {"access_token": "...", "refresh_token": "..."}
+TOKEN=<access_token>
+curl -H "Authorization: Bearer $TOKEN" localhost:8000/halls/hall-1/layout
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"showtime_id":"show-1","booking_seat_ids":["seat-1-A1"]}' localhost:8000/bookings/   # 201
 # người thứ hai đặt cùng ghế -> 409 SEAT_ALREADY_RESERVED
 ```
 
-Trong Swagger UI bấm **Authorize** và dán `fake:demo-admin:admin@example.com:admin`.
-
-## Xác thực: Firebase thật chưa được kiểm chứng
-
-- Mã sản xuất dùng **Firebase Authentication** (ID token). **Tôi chưa chạy luồng Firebase thật
-  trong repo này** (không có project/credential trong repo), nên đăng ký, đăng nhập và đặt
-  lại mật khẩu qua Firebase **chưa được kiểm chứng**. Cloudinary (upload ảnh), MailerSend (email)
-  và callback VNPay IPN/return cũng chưa được kiểm chứng với khóa thật.
-- Để demo và test, có **auth giả lập** bật bằng `FAKE_AUTH_ENABLED=true`
-  (token dạng `fake:<uid>:<email>:<role>`, không kiểm tra gì cả).
-  - Mặc định **TẮT**.
-  - Ứng dụng **từ chối khởi động** nếu `ENVIRONMENT=production` mà giả lập đang bật
-    (có test: `tests/test_auth_and_rbac.py`).
-  - `docker-compose.yml` bật nó có chủ đích, chỉ để chạy demo cục bộ.
+Trong Swagger UI bấm **Authorize** và dán access token.
 
 ## Cấu hình
 
 Sao chép `.env.example` thành `.env` và điền giá trị thật (không commit `.env`).
-Các biến quan trọng: `ENVIRONMENT`, `FAKE_AUTH_ENABLED`, `DATABASE_URL`, `DATABASE_URL_ASYNC`,
-`REDIS_URL`, `FIREBASE_CREDENTIALS`, `BOOKING_HOLD_MINUTES`, và nhóm `CLOUDINARY_*`, `MAILERSEND_*`, `VNPAY_*`.
-
-Chạy không Docker: `pip install -r requirements.txt`, `alembic upgrade head`,
-`uvicorn src.main:app --reload`.
+Quan trọng: `ENVIRONMENT`, `JWT_SECRET` (bắt buộc ≥32 ký tự ở production, nếu không app không khởi động),
+`DATABASE_URL`, `DATABASE_URL_ASYNC`, `REDIS_URL`, `TRUSTED_PROXIES`, `BOOKING_HOLD_MINUTES`,
+nhóm `CLOUDINARY_*`, `MAILERSEND_*`, `VNPAY_*`.
+Chạy không Docker: `pip install -r requirements.txt`, `alembic upgrade head`, `uvicorn src.main:app --reload`.
 
 ## Kiến trúc
 
@@ -78,16 +72,16 @@ flowchart LR
   UC --> INF[infrastructure]
   INF --> PG[(PostgreSQL)]
   INF --> RD[(Redis)]
-  INF --> EXT[Firebase / Cloudinary / MailerSend / VNPay]
+  INF --> EXT[Cloudinary / MailerSend / VNPay]
 ```
 
 | Tầng | Vai trò |
 |---|---|
 | `src/domain` | model, enum, exception, interface repository (không phụ thuộc framework) |
-| `src/application` | 109 use case, DTO, service interface |
-| `src/infrastructure` | SQLAlchemy entity + repository, Redis, Firebase, VNPay, Cloudinary, MailerSend |
+| `src/application` | 111 use case, DTO, service interface |
+| `src/infrastructure` | SQLAlchemy entity + repository, Redis, bảo mật JWT, VNPay, Cloudinary, MailerSend |
 | `src/interface` | FastAPI routes, schema, middleware xác thực/RBAC |
-| `migrations/` | Alembic (6 migration) |
+| `migrations/` | Alembic (9 migration) |
 
 Dependency injection bằng `dependency-injector`.
 
@@ -134,7 +128,7 @@ ruff check .
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `pytest -q` | 48 test pass (~16 giây, máy phát triển Windows 11) |
+| `pytest -q` | 128 test pass (~48 giây, máy phát triển Windows 11) |
 | 20 request đồng thời đặt cùng 1 ghế (3 ghế khác nhau) | mỗi lần đúng **1 × 201 và 19 × 409**; DB có đúng 1 dòng active |
 | Cùng thí nghiệm khi bỏ unique index (đối chứng) | **15** và **9** (trên 20) request cùng thành công cho 1 ghế |
 | Code gốc (trước khi sửa), 20 request đồng thời | **2** request cùng thành công cho 1 ghế |
@@ -143,11 +137,11 @@ ruff check .
 Các con số đo trên máy cục bộ với dữ liệu mẫu nhỏ; chúng chứng minh tính đúng đắn, **không phải benchmark hiệu năng**.
 Workflow CI đã được viết nhưng **chưa được chạy trên GitHub** (chưa push).
 
-## Endpoint (105)
+## Endpoint (108)
 
 Banners 5 · Booking 6 · Cinemas 6 · Film Formats 5 · Film Promotions 5 · Film Reviews 6 · Films 4 ·
 Genres 6 · Halls 9 · Images 1 · Payment 4 · Payment Methods 6 · Seat Booking 7 · Seat Categories 5 ·
-Services 5 · Showtimes 9 · Users 4 · Vouchers 7 · Authentication 2 · WebSocket (HTTP) 2 · root 1.
+Services 5 · Showtimes 9 · Users 4 · Vouchers 7 · Authentication 5 · WebSocket (HTTP) 2 · root 1.
 Tài liệu đầy đủ ở `/docs` (Swagger) và `/redoc`.
 
 ## Phân quyền
@@ -164,16 +158,19 @@ phòng, thể loại... `GET /bookings/` (toàn bộ) chỉ admin; xem booking/p
 
 ## Giới hạn đã biết
 
-- **Firebase, Cloudinary, MailerSend, VNPay IPN/return chưa kiểm chứng** với dịch vụ thật.
+- **Cloudinary, MailerSend, VNPay IPN/return chưa kiểm chứng** với dịch vụ thật.
   Chỉ có test cho việc tạo thanh toán và `payment_url` đã ký (chưa gọi sandbox VNPay).
 - Booking hết hạn sau 15 phút kể cả khi người dùng đang ở giữa bước thanh toán
   (chưa có xử lý "đang thanh toán").
 - Chưa có test cho: sửa/xóa đánh giá của người khác, upload ảnh, WebSocket, IPN, voucher.
   Quyền sở hữu của đánh giá chưa được kiểm chứng.
-- Enum Python `AccountType` có `STAFF` nhưng enum trong database chỉ có `ADMIN`/`CUSTOMER`;
+- Chỉ có hai vai trò: `ADMIN`, `CUSTOMER` (đã bỏ `STAFF`). Bảng `cities` chưa có API (chỉ seed bằng SQL).
   vai trò lạ bị coi là customer. Bảng `cities` chưa có API (chỉ seed bằng SQL).
 - Router/use case `film_cast` và `film_trailer` có mã nhưng chưa có route; `PATCH/DELETE /films/{id}` chưa có.
-- Chưa có rate limit, cache lịch chiếu, hay đo hiệu năng.
-- Khóa Firebase cũ nằm trong lịch sử git của repo gốc; chủ repo cần tự xoay khóa và đổi mật khẩu admin.
+- Rate limit chỉ áp cho `/auth/register|login|refresh`. Chưa có cache lịch chiếu hay đo hiệu năng.
+- Không có đặt lại mật khẩu (`/auth/forgot-password` đã xóa vì cần email thật chưa kiểm chứng), không có xác minh email/2FA. Xem [docs/AUTH.md](docs/AUTH.md).
+- Một lần chạy đầy đủ từng có 1 test (`test_forwarded_header_is_ignored_unless_proxy_is_trusted`) fail khi máy đang treo bất thường; **không tái hiện được** (3 lần chạy sau đều 128/128). Nghi do cửa sổ rate limit 60 giây trôi qua trong lúc máy đứng.
+- Chưa chạy `alembic check` hoàn chỉnh nên có thể còn chỗ model lệch schema (xem [docs/DATABASE.md](docs/DATABASE.md)).
+- Một khóa dịch vụ cũ (đã bị gỡ khỏi mã) vẫn còn trong **lịch sử git** của commit gốc; cần xoay khóa đó và đổi mật khẩu admin cũ. Mã hiện tại không còn dùng nó.
 - Windows: dùng `127.0.0.1` thay vì `localhost` cho Postgres khi chạy ngoài Docker
   (IPv6 làm kết nối treo); `tests/conftest.py` đã xử lý event loop cho Windows.
