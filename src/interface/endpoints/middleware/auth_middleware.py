@@ -59,7 +59,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         method = request.method
 
         # Skip authentication for public routes (centrally defined in RBAC config)
-        if is_public_route(path):
+        if is_public_route(path, method):
             return await call_next(request)
 
         # Extract and validate token for protected routes
@@ -141,10 +141,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Get the resource name from the path
         resource_name = get_resource_from_path(path)
         if not resource_name:
-            # If we can't map the path to a resource, allow access
-            # (This handles edge cases or unmapped routes)
-            logger.debug(f"No resource mapping found for path: {path}, allowing access")
-            return True
+            # Default deny: a path with no RBAC mapping is admin-only
+            logger.warning(f"No RBAC mapping for path: {path}; admin only")
+            return user_role == AccountType.ADMIN
 
         # Convert HTTP method to RBAC action
         required_action = translate_method_to_action(method)
