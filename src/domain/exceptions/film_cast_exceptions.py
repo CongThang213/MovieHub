@@ -13,7 +13,7 @@ class FilmCastNotFoundException(AppException):
         super().__init__(
             status_code=404,
             error_code="FILM_NOT_FOUND",
-            message=f"FilmCast not found.",
+            message="FilmCast not found.",
             details={
                 "film cast_id": film_id,
                 "cast_id": cast_id,

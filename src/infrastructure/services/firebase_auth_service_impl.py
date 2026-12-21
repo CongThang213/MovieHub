@@ -115,7 +115,7 @@ class FirebaseAuthService(AuthService):
             AuthenticationError: If token validation fails
         """
         try:
-            logger.debug(f"Validating Firebase token")
+            logger.debug("Validating Firebase token")
             decoded_token = auth.verify_id_token(token)
             logger.debug(
                 f"Token validation successful for user: {decoded_token.get('uid')}"

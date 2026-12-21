@@ -1,4 +1,3 @@
-from typing import Union
 
 from src.domain.models.film_review import FilmReview
 from src.domain.models.film_review_with_author import FilmReviewWithAuthor

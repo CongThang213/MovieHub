@@ -207,7 +207,7 @@ async def update_banner(
         banner_schema = BannerSchemaMappers.to_schema(updated_banner)
         logger.info(f"Updated banner with ID: {banner_id}")
         return BannerResponse(banner=banner_schema)
-    except ValueError as e:
+    except ValueError:
         logger.warning(f"Banner with ID {banner_id} not found")
         raise BannerNotFoundException(banner_id=banner_id)
 
@@ -249,6 +249,6 @@ async def delete_banner(
     try:
         await use_case.execute(banner_id)
         logger.info(f"Deleted banner with ID: {banner_id}")
-    except ValueError as e:
+    except ValueError:
         logger.warning(f"Banner with ID {banner_id} not found")
         raise BannerNotFoundException(banner_id=banner_id)

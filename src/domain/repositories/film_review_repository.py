@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import PAGE_DEFAULT, PAGE_SIZE_DEFAULT
 from src.domain.models.film_review import FilmReview
 from src.domain.models.film_review_with_author import FilmReviewWithAuthor
-from src.domain.models.film_review_with_author import FilmReviewWithAuthor
 
 
 class FilmReviewRepository(ABC):

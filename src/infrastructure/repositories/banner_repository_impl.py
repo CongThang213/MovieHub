@@ -2,8 +2,8 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import select, delete
-from sqlalchemy.exc import MultipleResultsFound, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.exc import MultipleResultsFound
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.models.banner import Banner
 from src.domain.repositories.banner_repository import BannerRepository

@@ -53,7 +53,6 @@ container.wire(
         "src.interface.endpoints.routes.image",
         "src.interface.endpoints.routes.genre",
         "src.interface.endpoints.routes.film_format",
-        "src.interface.endpoints.routes.cast",
         "src.interface.endpoints.routes.hall",
         "src.interface.endpoints.routes.service",
         "src.interface.endpoints.routes.seat_category",

@@ -2,7 +2,7 @@ from typing import Optional
 
 from sqlalchemy import select, delete
 from sqlalchemy.exc import MultipleResultsFound, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import PAGE_DEFAULT, PAGE_SIZE_DEFAULT
 from src.domain.exceptions.app_exception import DuplicateEntryException

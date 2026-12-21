@@ -1,6 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.domain.exceptions.seat_category_exceptions import SeatCategoryNotFoundException
 from src.domain.repositories.seat_category_repository import SeatCategoryRepository
 
 

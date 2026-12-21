@@ -1,6 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.domain.exceptions.hall_exceptions import HallNotFoundException
 from src.domain.models.hall import Hall
 from src.domain.repositories.hall_repository import HallRepository
 
