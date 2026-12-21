@@ -155,10 +155,24 @@ async def lifespan(app: FastAPI):
         raise
 
 
+API_DESCRIPTION = """
+Movie ticket booking backend: catalogue, showtimes, seat maps, bookings and payments.
+
+**Authentication.** Send `Authorization: Bearer <token>`. In production the token is a
+Firebase ID token. For local demos/tests set `FAKE_AUTH_ENABLED=true` and use
+`fake:<uid>:<email>:<role>` (e.g. `fake:demo-admin:admin@example.com:admin`); the app
+refuses to start with fake auth when `ENVIRONMENT=production`.
+
+**Booking.** `POST /bookings/` holds the chosen seats for `BOOKING_HOLD_MINUTES`
+(default 15) until payment; a seat can have only one active hold per showtime
+(`409 SEAT_ALREADY_RESERVED` otherwise). Unpaid bookings expire automatically.
+"""
+
 app = FastAPI(
     lifespan=lifespan,
     title=container.config().project.name,
     version=container.config().project.version,
+    description=API_DESCRIPTION,
 )
 
 # Add the authentication middleware BEFORE registering routes

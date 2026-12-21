@@ -2,7 +2,7 @@ from typing import Optional
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Request
-from fastapi.security import HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from src.application.exceptions.auth_exceptions import (
@@ -16,7 +16,9 @@ from src.containers import AppContainer
 from src.domain.enums.account_type import AccountType
 
 # Security scheme for OpenAPI documentation
-security = HTTPBearer()
+# Registers the Bearer scheme so Swagger UI shows the Authorize button.
+# Real authentication happens in AuthMiddleware.
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class TokenData(BaseModel):
@@ -45,7 +47,10 @@ def get_forgot_password_use_case(
     return use_case
 
 
-def get_current_user(request: Request) -> TokenData:
+def get_current_user(
+    request: Request,
+    _credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> TokenData:
     """
     Extract user data that was set by the authentication middleware.
 
