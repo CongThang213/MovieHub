@@ -14,7 +14,14 @@ from src.application.use_cases.booking.process_vnpay_return_use_case import (
 from src.application.use_cases.payment.create_payment_use_case import (
     CreatePaymentUseCase,
 )
+from src.application.exceptions.auth_exceptions import InsufficientPermissionsError
+from src.application.use_cases.booking.get_booking_use_case import GetBookingUseCase
 from src.containers import AppContainer
+from src.domain.enums.account_type import AccountType
+from src.interface.endpoints.dependencies.auth_dependencies import (
+    TokenData,
+    get_current_user,
+)
 from src.domain.gateway.payment_gateway import PaymentGateway
 from src.domain.repositories.payment_repository import PaymentRepository
 from src.interface.endpoints.schemas.payment_schemas import (
@@ -23,6 +30,15 @@ from src.interface.endpoints.schemas.payment_schemas import (
 )
 
 router = APIRouter(prefix="/payment", tags=["Payment"])
+
+
+async def _require_booking_owner(
+    get_booking_use_case: GetBookingUseCase, booking_id: str, user: TokenData
+) -> None:
+    """Only the booking's owner (or an admin) may pay for / view its payments."""
+    booking = await get_booking_use_case.execute(booking_id)
+    if user.account_type != AccountType.ADMIN and booking.user_id != user.user_id:
+        raise InsufficientPermissionsError(resource="payments", action="write")
 
 
 def get_client_ip(request: Request) -> str:
@@ -74,6 +90,10 @@ async def create_payment_for_booking(
     request: Request,
     booking_id: str,
     payment_request: CreatePaymentRequest,
+    current_user: TokenData = Depends(get_current_user),
+    get_booking_use_case: GetBookingUseCase = Depends(
+        Provide[AppContainer.use_cases.get_booking_use_case]
+    ),
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
     create_payment_use_case: CreatePaymentUseCase = Depends(
         Provide[AppContainer.use_cases.create_payment_use_case]
@@ -106,6 +126,7 @@ async def create_payment_for_booking(
         Returns:
             PaymentResponse: Details of the created or existing payment, including a payment URL for the user to complete the transaction.
     """
+    await _require_booking_owner(get_booking_use_case, booking_id, current_user)
     # Extract real client IP from request headers
     client_ip = get_client_ip(request)
     logger.debug(f"Client IP extracted: {client_ip}")
@@ -184,6 +205,10 @@ async def create_payment_for_booking(
 @inject
 async def get_payment(
     payment_id: str,
+    current_user: TokenData = Depends(get_current_user),
+    get_booking_use_case: GetBookingUseCase = Depends(
+        Provide[AppContainer.use_cases.get_booking_use_case]
+    ),
     payment_repository: PaymentRepository = Depends(
         Provide[AppContainer.repositories.payment_repository]
     ),
@@ -205,6 +230,7 @@ async def get_payment(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Payment with ID {payment_id} not found",
             )
+        await _require_booking_owner(get_booking_use_case, payment.booking_id, current_user)
 
         return PaymentResponse(
             id=payment.id,
