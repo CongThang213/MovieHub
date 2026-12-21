@@ -16,7 +16,9 @@ from src.application.use_cases.payment.create_payment_use_case import (
 )
 from src.application.exceptions.auth_exceptions import InsufficientPermissionsError
 from src.application.use_cases.booking.get_booking_use_case import GetBookingUseCase
+from config.app_config import AppSettings
 from src.containers import AppContainer
+from src.interface.endpoints.dependencies.rate_limit import request_ip
 from src.domain.enums.account_type import AccountType
 from src.interface.endpoints.dependencies.auth_dependencies import (
     TokenData,
@@ -39,43 +41,6 @@ async def _require_booking_owner(
     booking = await get_booking_use_case.execute(booking_id)
     if user.account_type != AccountType.ADMIN and booking.user_id != user.user_id:
         raise InsufficientPermissionsError(resource="payments", action="write")
-
-
-def get_client_ip(request: Request) -> str:
-    """
-    Extract the real client IP address from request headers, accounting for common proxy and load balancer setups.
-
-    The function checks headers in the following order of priority to determine the most accurate client IP:
-
-    1\. X-Forwarded-For: Used by proxies/load balancers
-
-    2\. X-Real-IP: Commonly set by nginx or similar reverse proxies to indicate the real client IP.
-
-    3\. request.client.host: The direct connection IP, used as a fallback if no proxy headers are present.
-
-    Args:
-        request (fastapi.Request): The incoming FastAPI request object.
-
-    Returns:
-        str: The best-effort client IP address as a string.
-    """
-    # Check X-Forwarded-For header (used by proxies/load balancers)
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # X-Forwarded-For can contain multiple IPs, first one is the client
-        return forwarded_for.split(",")[0].strip()
-
-    # Check X-Real-IP header (used by nginx)
-    real_ip = request.headers.get("X-Real-IP")
-    if real_ip:
-        return real_ip.strip()
-
-    # Fallback to direct client host
-    if request.client and request.client.host:
-        return request.client.host
-
-    # Fallback to loopback
-    return "127.0.0.1"
 
 
 @router.post(
@@ -107,6 +72,7 @@ async def create_payment_for_booking(
     sessionmaker: async_sessionmaker[AsyncSession] = Depends(
         Provide[AppContainer.database_settings.sessionmaker]
     ),
+    settings: AppSettings = Depends(Provide[AppContainer.config]),
 ):
     """
         Create a payment for a booking and return the payment URL.
@@ -128,7 +94,7 @@ async def create_payment_for_booking(
     """
     await _require_booking_owner(get_booking_use_case, booking_id, current_user)
     # Extract real client IP from request headers
-    client_ip = get_client_ip(request)
+    client_ip = request_ip(request, settings)
     logger.debug(f"Client IP extracted: {client_ip}")
 
     # Check for existing payment with this idempotency key

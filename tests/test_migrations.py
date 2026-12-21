@@ -59,6 +59,10 @@ def test_fresh_database_upgrades_to_head(scratch_db):
             "AND tablename <> 'alembic_version'"
         ).fetchone()[0]
         assert n_tables == 26
+        # emails are unique case-insensitively
+        assert c.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname='uq_users_email_lower'"
+        ).fetchone()
         # the partial unique index from the double-booking fix is present
         assert c.execute(
             "SELECT indexdef FROM pg_indexes WHERE indexname='uq_booking_seats_active_showtime_seat'"

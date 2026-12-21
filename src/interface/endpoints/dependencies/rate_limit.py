@@ -11,6 +11,11 @@ from src.infrastructure.security.rate_limiter import RateLimiter
 _parse = lru_cache(maxsize=8)(parse_trusted_proxies)
 
 
+def request_ip(request: Request, settings: AppSettings) -> str:
+    """Client IP honouring TRUSTED_PROXIES (X-Forwarded-For only from trusted proxies)."""
+    return client_ip(request, _parse(settings.auth.trusted_proxies))
+
+
 def _limit_by_ip(scope: str, limit_attr: str, window_attr: str):
     """Dependency that counts requests per client IP and answers 429 over the limit.
 
@@ -23,7 +28,7 @@ def _limit_by_ip(scope: str, limit_attr: str, window_attr: str):
         settings: AppSettings = Depends(Provide[AppContainer.config]),
     ) -> None:
         auth = settings.auth
-        ip = client_ip(request, _parse(auth.trusted_proxies))
+        ip = request_ip(request, settings)
         await limiter.enforce(
             scope, ip, getattr(auth, limit_attr), getattr(auth, window_attr)
         )
