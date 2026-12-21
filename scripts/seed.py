@@ -32,7 +32,7 @@ def seed(conn: psycopg.Connection) -> dict:
 
     ins("INSERT INTO cities(id,name,country) VALUES (%s,%s,%s)",
         ("city-hn", "Hanoi", "VN"), ("city-hcm", "Ho Chi Minh City", "VN"))
-    ins("INSERT INTO users(id,email,name,account_type,created_at) VALUES (%s,%s,%s,%s,%s)",
+    ins("INSERT INTO users(id,email,name,account_type,created_at,password_hash) VALUES (%s,%s,%s,%s,%s,'!')",
         ("demo-admin", "admin@example.com", "Demo Admin", "ADMIN", now),
         ("demo-user-1", "user1@example.com", "Demo User 1", "CUSTOMER", now),
         ("demo-user-2", "user2@example.com", "Demo User 2", "CUSTOMER", now))

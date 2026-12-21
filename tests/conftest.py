@@ -107,8 +107,8 @@ def fresh_data(migrated_database):
         seed(conn)
         for i in range(1, 31):
             conn.execute(
-                "INSERT INTO users(id,email,name,account_type,created_at) "
-                "VALUES (%s,%s,%s,'CUSTOMER',now()) ON CONFLICT DO NOTHING",
+                "INSERT INTO users(id,email,name,account_type,created_at,password_hash) "
+                "VALUES (%s,%s,%s,'CUSTOMER',now(),'!') ON CONFLICT DO NOTHING",
                 (f"load-{i}", f"load-{i}@example.com", f"Load {i}"),
             )
         conn.commit()

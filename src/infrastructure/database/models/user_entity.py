@@ -1,7 +1,7 @@
 from datetime import datetime, date
 from typing import Optional, List
 
-from sqlalchemy import DateTime, Date, Enum, String
+from sqlalchemy import Boolean, DateTime, Date, Enum, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.domain.enums.account_type import AccountType
@@ -16,8 +16,12 @@ class UserEntity(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     account_type: Mapped[AccountType] = mapped_column(
         nullable=False,
-        type_=Enum(AccountType, native_enum=False),
+        type_=Enum(AccountType, name="account_type", create_type=False),
         default=AccountType.CUSTOMER,
+    )
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

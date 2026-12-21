@@ -15,6 +15,8 @@ class UserEntityMapper:
             account_type=user.account_type,
             created_at=user.created_at,
             date_of_birth=user.date_of_birth,
+            password_hash=user.password_hash or "!",
+            is_active=user.is_active,
         )
 
     @staticmethod
@@ -26,6 +28,8 @@ class UserEntityMapper:
             account_type=entity.account_type,
             date_of_birth=entity.date_of_birth,
             created_at=entity.created_at,
+            password_hash=entity.password_hash,
+            is_active=entity.is_active,
         )
 
     @staticmethod
