@@ -1,0 +1,12 @@
+# Minimal on purpose: real errors only (pyflakes + syntax/runtime errors).
+target-version = "py311"
+extend-exclude = [".venv", "migrations/versions"]
+
+[lint]
+select = ["F", "E9"]
+
+[lint.per-file-ignores]
+"__init__.py" = ["F401"]
+# SQLAlchemy relationships use string forward references such as Mapped["FilmEntity"],
+# which pyflakes reports as undefined names.
+"src/infrastructure/database/models/*.py" = ["F821"]

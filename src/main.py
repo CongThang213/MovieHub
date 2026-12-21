@@ -1,12 +1,11 @@
 from contextlib import asynccontextmanager
 
-import requests
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
 from config.logging_config import logger
 from src.containers import AppContainer
-from src.domain.enums.account_type import AccountType
 from src.domain.exceptions.app_exception import AppException
 from src.interface.endpoints.exception_handler import (
     app_exception_handler,
@@ -41,15 +40,19 @@ from src.interface.endpoints.routes.websocket import router as websocket_router
 # Create and configure the dependency injection container
 container = AppContainer()
 
+# Refuse to start in production with a missing/default/short JWT secret
+if container.config().env.is_production:
+    container.config().auth.validate_for_production()
+
 # Wire container resources with endpoints
 container.wire(
     modules=[
         "src.interface.endpoints.routes.auth",
+        "src.interface.endpoints.dependencies.rate_limit",
         "src.interface.endpoints.routes.user",
         "src.interface.endpoints.routes.image",
         "src.interface.endpoints.routes.genre",
         "src.interface.endpoints.routes.film_format",
-        "src.interface.endpoints.routes.cast",
         "src.interface.endpoints.routes.hall",
         "src.interface.endpoints.routes.service",
         "src.interface.endpoints.routes.seat_category",
@@ -92,10 +95,6 @@ async def lifespan(app: FastAPI):
     try:
         logger.info("Starting application...")
 
-        # Startup: Initialize Firebase Admin SDK
-        logger.info("Initializing Firebase Admin SDK")
-        container.firebase.firebase_app()
-
         # Startup: Initialize Cloudinary SDK
         logger.info("Initializing Cloudinary SDK")
         container.cloudinary.cloudinary_app()
@@ -105,41 +104,23 @@ async def lifespan(app: FastAPI):
         redis_service = container.redis.redis_service()
         await redis_service.connect()
 
-        ### FIREBASE TOKEN GENERATION ###
-        try:
-            from firebase_admin import auth
+        # Background sweep: cancel unpaid bookings whose seat hold has expired
+        expire_use_case = container.use_cases.expire_stale_bookings_use_case()
 
-            admin_email = "admin@seatsync.com"
-            admin_user = auth.get_user_by_email(admin_email)
-            auth.set_custom_user_claims(
-                admin_user.uid, {"account_type": AccountType.ADMIN}
-            )
-            logger.info(
-                f"Set custom claim 'account_type: ADMIN' for user {admin_email}"
-            )
-        except Exception as e:
-            logger.error(f"Failed to set custom claim for admin user: {e}")
+        async def _sweep_expired_holds():
+            try:
+                await expire_use_case.execute()
+            except Exception as e:  # keep the scheduler alive
+                logger.error(f"Hold expiry sweep failed: {e}")
 
-        try:
-            # Instead of custom token, use sign in with email/password
-            resp = requests.post(
-                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyC2dUIigOCMmmW8ZwJ7uVcKwB9LhHeGgBo",
-                json={
-                    "email": "admin@seatsync.com",
-                    "password": "admin123",
-                    "returnSecureToken": True,
-                },
-            )
-
-            response_json = resp.json()
-            id_token = response_json.get("idToken")
-            if id_token:
-                print(f"Bearer {id_token}")
-            else:
-                logger.error(f"Missing idToken in response: {response_json}")
-        except Exception as e:
-            logger.error(f"Error during Firebase authentication: {e}")
-        ### END FIREBASE TOKEN GENERATION ###
+        scheduler = AsyncIOScheduler()
+        scheduler.add_job(
+            _sweep_expired_holds,
+            "interval",
+            seconds=container.config().booking.expiry_sweep_seconds,
+            id="expire_stale_bookings",
+        )
+        scheduler.start()
 
         # Store container in app instance for access in routes
         app.container = container
@@ -149,6 +130,7 @@ async def lifespan(app: FastAPI):
 
         # Shutdown
         logger.info("Shutting down application...")
+        scheduler.shutdown(wait=False)
 
         # Disconnect Redis
         redis_service = container.redis.redis_service()
@@ -164,16 +146,31 @@ async def lifespan(app: FastAPI):
         raise
 
 
+API_DESCRIPTION = """
+Movie ticket booking backend: catalogue, showtimes, seat maps, bookings and payments.
+
+**Authentication.** `POST /auth/register`, then `POST /auth/login` returns a 15-minute
+access token and a single-use 7-day refresh token. Send `Authorization: Bearer <access token>`;
+renew with `POST /auth/refresh`, end the session with `POST /auth/logout`.
+
+**Booking.** `POST /bookings/` holds the chosen seats for `BOOKING_HOLD_MINUTES`
+(default 15) until payment; a seat can have only one active hold per showtime
+(`409 SEAT_ALREADY_RESERVED` otherwise). Unpaid bookings expire automatically.
+"""
+
 app = FastAPI(
     lifespan=lifespan,
     title=container.config().project.name,
     version=container.config().project.version,
+    description=API_DESCRIPTION,
 )
 
 # Add the authentication middleware BEFORE registering routes
 # This ensures all requests go through authentication first
-auth_service = container.firebase.firebase_auth_service()
-app.add_middleware(AuthMiddleware, auth_service=auth_service)
+app.add_middleware(
+    AuthMiddleware,
+    authenticator_provider=lambda: container.auth.authenticator(),
+)
 
 app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)

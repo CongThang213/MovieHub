@@ -1,0 +1,56 @@
+# Local demo stack: API + PostgreSQL + Redis.
+#   docker compose up --build        (API on http://localhost:8000, or set API_PORT)
+#   docker compose exec api python -m scripts.seed
+#   login with the seeded accounts (see scripts/seed.py), then use POST /auth/login
+#
+# All values below are throwaway local defaults for development. JWT_SECRET is not
+# set here on purpose: the app falls back to an insecure dev value and REFUSES to
+# start with it when ENVIRONMENT=production.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: moviehub
+      POSTGRES_PASSWORD: moviehub
+      POSTGRES_DB: moviehub
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moviehub -d moviehub"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg://moviehub:moviehub@db:5432/moviehub
+      DATABASE_URL_ASYNC: postgresql+psycopg://moviehub:moviehub@db:5432/moviehub
+      REDIS_URL: redis://redis:6379/0
+      PROJECT_NAME: MovieHub
+      PROJECT_VERSION: "0.1.0"
+      # Placeholders: image upload, email and VNPay are not functional in the demo.
+      CLOUDINARY_CLOUD_NAME: placeholder
+      CLOUDINARY_API_KEY: placeholder
+      CLOUDINARY_API_SECRET: placeholder
+      MAILERSEND_API_KEY: placeholder
+      MAILERSEND_EMAIL: noreply@example.com
+      VNPAY_VERSION: 2.1.0
+      VNPAY_TMNCODE: placeholder
+      VNPAY_HASH_SECRET: placeholder
+      VNPAY_PAYMENT_URL: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+      VNPAY_RETURN_URL: http://localhost:8000/payment/vnpay/return

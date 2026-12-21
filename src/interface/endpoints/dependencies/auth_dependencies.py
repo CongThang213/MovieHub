@@ -2,21 +2,25 @@ from typing import Optional
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Request
-from fastapi.security import HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from src.application.exceptions.auth_exceptions import (
     TokenMissingError,
 )
-from src.application.use_cases.authentication.forgot_password_use_case import (
-    ForgotPasswordUseCase,
+from src.application.use_cases.authentication.login_use_case import LoginUseCase
+from src.application.use_cases.authentication.logout_use_case import LogoutUseCase
+from src.application.use_cases.authentication.refresh_token_use_case import (
+    RefreshTokenUseCase,
 )
-from src.application.use_cases.authentication.sign_up_use_case import SignUpUseCase
+from src.application.use_cases.authentication.register_use_case import RegisterUseCase
 from src.containers import AppContainer
 from src.domain.enums.account_type import AccountType
 
 # Security scheme for OpenAPI documentation
-security = HTTPBearer()
+# Registers the Bearer scheme so Swagger UI shows the Authorize button.
+# Real authentication happens in AuthMiddleware.
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class TokenData(BaseModel):
@@ -28,24 +32,39 @@ class TokenData(BaseModel):
 
 
 @inject
-def get_sign_up_use_case(
-    use_case: SignUpUseCase = Depends(Provide[AppContainer.use_cases.sign_up_use_case]),
-) -> SignUpUseCase:
-    """Dependency function to provide SignUpUseCase instance"""
+def get_register_use_case(
+    use_case: RegisterUseCase = Depends(Provide[AppContainer.auth.register_use_case]),
+) -> RegisterUseCase:
     return use_case
 
 
 @inject
-def get_forgot_password_use_case(
-    use_case: ForgotPasswordUseCase = Depends(
-        Provide[AppContainer.use_cases.forgot_password_use_case]
-    ),
-) -> ForgotPasswordUseCase:
-    """Dependency function to provide ForgotPasswordUseCase instance"""
+def get_login_use_case(
+    use_case: LoginUseCase = Depends(Provide[AppContainer.auth.login_use_case]),
+) -> LoginUseCase:
     return use_case
 
 
-def get_current_user(request: Request) -> TokenData:
+@inject
+def get_refresh_token_use_case(
+    use_case: RefreshTokenUseCase = Depends(
+        Provide[AppContainer.auth.refresh_token_use_case]
+    ),
+) -> RefreshTokenUseCase:
+    return use_case
+
+
+@inject
+def get_logout_use_case(
+    use_case: LogoutUseCase = Depends(Provide[AppContainer.auth.logout_use_case]),
+) -> LogoutUseCase:
+    return use_case
+
+
+def get_current_user(
+    request: Request,
+    _credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> TokenData:
     """
     Extract user data that was set by the authentication middleware.
 

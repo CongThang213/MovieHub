@@ -24,7 +24,9 @@ from src.application.use_cases.booking.get_user_bookings_use_case import (
 from src.application.use_cases.booking.update_booking_use_case import (
     UpdateBookingUseCase,
 )
+from src.application.exceptions.auth_exceptions import InsufficientPermissionsError
 from src.containers import AppContainer
+from src.domain.enums.account_type import AccountType
 from src.interface.endpoints.dependencies.auth_dependencies import (
     get_current_user,
     TokenData,
@@ -37,6 +39,15 @@ from src.interface.endpoints.schemas.booking_schemas import (
 from src.interface.endpoints.schemas.common_schemas import MessageResponse
 
 router = APIRouter(prefix="/bookings", tags=["Booking"])
+
+
+def _is_admin(user: TokenData) -> bool:
+    return user.account_type == AccountType.ADMIN
+
+
+def _require_owner_or_admin(user: TokenData, owner_id: str) -> None:
+    if not _is_admin(user) and user.user_id != owner_id:
+        raise InsufficientPermissionsError(resource="bookings", action="read")
 
 
 @router.post(
@@ -80,11 +91,14 @@ async def create_booking(
 @inject
 async def get_booking(
     booking_id: str,
+    current_user: Annotated[TokenData, Depends(get_current_user)],
     get_booking_use_case: GetBookingUseCase = Depends(
         Provide[AppContainer.use_cases.get_booking_use_case]
     ),
 ) -> BookingResponse:
-    return await get_booking_use_case.execute(booking_id)
+    booking = await get_booking_use_case.execute(booking_id)
+    _require_owner_or_admin(current_user, booking.user_id)
+    return booking
 
 
 @router.put(
@@ -133,12 +147,15 @@ async def delete_booking(
 )
 @inject
 async def get_all_bookings(
+    current_user: Annotated[TokenData, Depends(get_current_user)],
     skip: int = 0,
     limit: int = 100,
     get_all_bookings_use_case: GetAllBookingsUseCase = Depends(
         Provide[AppContainer.use_cases.get_all_bookings_use_case]
     ),
 ) -> List[BookingResponse]:
+    if not _is_admin(current_user):
+        raise InsufficientPermissionsError(resource="bookings", action="read")
     return await get_all_bookings_use_case.execute(skip, limit)
 
 
@@ -152,10 +169,12 @@ async def get_all_bookings(
 @inject
 async def get_user_bookings(
     user_id: str,
+    current_user: Annotated[TokenData, Depends(get_current_user)],
     skip: int = 0,
     limit: int = 100,
     get_user_bookings_use_case: GetUserBookingsUseCase = Depends(
         Provide[AppContainer.use_cases.get_user_bookings_use_case]
     ),
 ) -> List[BookingResponse]:
+    _require_owner_or_admin(current_user, user_id)
     return await get_user_bookings_use_case.execute(user_id, skip, limit)

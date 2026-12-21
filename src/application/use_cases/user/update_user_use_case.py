@@ -33,7 +33,7 @@ class UpdateUserUseCase:
         logger.info(f"Updating user information for user ID: {user_id}")
 
         async with self.sessionmaker() as session:
-            logger.debug(f"Updating user with repository")
+            logger.debug("Updating user with repository")
             updated_user = await self.user_repository.update(user_id, session, **kwargs)
             await session.commit()
 

@@ -1,9 +1,13 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List
+from typing import TYPE_CHECKING, List
 
 from src.domain.models.film import Film
 from src.domain.models.film_cast import FilmCast
+
+if TYPE_CHECKING:
+    from src.domain.models.film_promotion import FilmPromotion
+    from src.domain.models.film_trailer import FilmTrailer
 
 
 @dataclass

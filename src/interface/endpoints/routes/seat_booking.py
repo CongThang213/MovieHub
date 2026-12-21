@@ -18,6 +18,7 @@ from src.interface.endpoints.schemas.seat_booking_schema import (
 router = APIRouter(prefix="/seat-booking", tags=["Seat Booking"])
 
 
+@inject
 def get_seat_booking_service(
     redis_service: RedisService = Depends(Provide[AppContainer.redis.redis_service]),
     websocket_manager=Depends(Provide[AppContainer.redis.websocket_manager]),
@@ -31,7 +32,6 @@ def get_seat_booking_service(
     response_model=SeatReservationResponse,
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def reserve_seats(
     showtime_id: str,
     request: SeatReservationRequest,
@@ -71,7 +71,6 @@ async def reserve_seats(
     response_model=SeatReservationResponse,
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def release_seats(
     showtime_id: str,
     request: SeatReleaseRequest,
@@ -111,7 +110,6 @@ async def release_seats(
     response_model=SeatReservationResponse,
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def extend_reservations(
     showtime_id: str,
     request: SeatExtendRequest,
@@ -150,7 +148,6 @@ async def extend_reservations(
     "/showtimes/{showtime_id}/confirm-purchase",
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def confirm_seat_purchase(
     showtime_id: str,
     request: SeatPurchaseRequest,
@@ -192,7 +189,6 @@ async def confirm_seat_purchase(
     response_model=ShowtimeSeatStatusResponse,
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def get_showtime_seats_status(
     showtime_id: str,
     redis_service: RedisService = Depends(Provide[AppContainer.redis.redis_service]),
@@ -228,7 +224,6 @@ async def get_showtime_seats_status(
     "/showtimes/{showtime_id}/my-seats",
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def get_my_reserved_seats(
     showtime_id: str,
     current_user: TokenData = Depends(get_current_user),
@@ -259,7 +254,6 @@ async def get_my_reserved_seats(
     "/showtimes/{showtime_id}/check-availability",
     status_code=status.HTTP_200_OK,
 )
-@inject
 async def check_seats_availability(
     showtime_id: str,
     seat_ids: list[str],

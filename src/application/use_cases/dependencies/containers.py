@@ -1,9 +1,5 @@
 from dependency_injector import containers, providers
 
-from src.application.use_cases.authentication.forgot_password_use_case import (
-    ForgotPasswordUseCase,
-)
-from src.application.use_cases.authentication.sign_up_use_case import SignUpUseCase
 from src.application.use_cases.banner.create_banner_use_case import (
     CreateBannerUseCase,
 )
@@ -16,6 +12,9 @@ from src.application.use_cases.banner.get_active_banners_use_case import (
 from src.application.use_cases.banner.get_banner_use_case import GetBannerUseCase
 from src.application.use_cases.banner.update_banner_use_case import (
     UpdateBannerUseCase,
+)
+from src.application.use_cases.booking.expire_stale_bookings_use_case import (
+    ExpireStaleBookingsUseCase,
 )
 from src.application.use_cases.booking.create_booking_use_case import (
     CreateBookingUseCase,
@@ -271,7 +270,6 @@ class UseCaseContainer(containers.DeclarativeContainer):
 
     repositories = providers.DependenciesContainer()
     cloudinary = providers.DependenciesContainer()
-    firebase = providers.DependenciesContainer()
     database = providers.DependenciesContainer()
     email = providers.DependenciesContainer()
     payment_gateway = providers.DependenciesContainer()
@@ -326,20 +324,6 @@ class UseCaseContainer(containers.DeclarativeContainer):
         DeleteBannerUseCase,
         banner_repository=repositories.banner_repository,
         sessionmaker=database.sessionmaker,
-    )
-
-    sign_up_use_case = providers.Factory(
-        SignUpUseCase,
-        auth_service=firebase.firebase_auth_service,
-        user_repository=repositories.user_repository,
-        sessionmaker=database.sessionmaker,
-    )
-
-    forgot_password_use_case = providers.Factory(
-        ForgotPasswordUseCase,
-        email_service=email.email_service,
-        auth_service=firebase.firebase_auth_service,
-        config=config,
     )
 
     update_user_use_case = providers.Factory(
@@ -858,6 +842,14 @@ class UseCaseContainer(containers.DeclarativeContainer):
         showtime_repository=repositories.showtime_repository,
         seat_repository=repositories.seat_repository,
         sessionmaker=database.sessionmaker,
+        hold_minutes=config.provided.booking.hold_minutes,
+    )
+
+    expire_stale_bookings_use_case = providers.Factory(
+        ExpireStaleBookingsUseCase,
+        booking_repository=repositories.booking_repository,
+        sessionmaker=database.sessionmaker,
+        hold_minutes=config.provided.booking.hold_minutes,
     )
 
     get_booking_use_case = providers.Factory(

@@ -3,50 +3,74 @@ from typing import Optional
 
 from src.domain.enums.account_type import AccountType
 
-# Define role-based access control (RBAC) structure
-# Maps roles to resources and their allowed actions
-RESOURCES_FOR_ROLES = {
-    AccountType.ADMIN.value: {
-        "users": ["read", "write", "update", "delete"],
-        "bookings": ["read", "write", "update", "delete"],
-        "cinemas": ["read", "write", "update", "delete"],
-        "films": ["read", "write", "update", "delete"],
-        "casts": ["read", "write", "update", "delete"],
-        "showtimes": ["read", "write", "update", "delete"],
-        "payments": ["read", "write", "update", "delete"],
-        "reviews": ["read", "write", "update", "delete"],
-        "admin": ["read", "write", "update", "delete"],
-        "genres": ["read", "write", "update", "delete"],
-        "film_formats": ["read", "write", "update", "delete"],
-        "banners": ["read", "write", "update", "delete"],
-    },
-    AccountType.CUSTOMER.value: {
-        "users": ["read", "update"],
-        "bookings": ["read", "write"],
-        "cinemas": ["read"],
-        "showtimes": ["read"],
-        "payments": ["read", "write"],
-        "reviews": ["read", "write", "update"],
-        "films": ["read"],
-        "casts": ["read"],
-        "banners": ["read"],
-    },
+# Role-based access control (RBAC): role -> resource -> allowed actions.
+# Anything not listed is DENIED (default deny). Admin may do everything.
+_CUSTOMER_READ_ONLY = [
+    "cinemas",
+    "showtimes",
+    "films",
+    "film_promotions",
+    "genres",
+    "film_formats",
+    "seat_categories",
+    "services",
+    "halls",
+    "banners",
+    "payment_methods",
+]
+
+CUSTOMER_RESOURCES = {
+    **{name: ["read"] for name in _CUSTOMER_READ_ONLY},
+    "users": ["read", "update"],
+    # Ownership (own bookings only) is enforced in the booking routes.
+    "bookings": ["read", "write"],
+    "payments": ["read", "write"],
+    "reviews": ["read", "write", "update"],
+    "images": ["write"],
+    "seat_booking": ["read", "write"],
+    "voucher_validation": ["write"],
+    "websocket": ["read"],
+    "auth": ["read", "write"],  # /auth/me and /auth/logout
 }
 
-# Define path-to-resource mapping
-# Maps URL path patterns to resource names
+ALL_RESOURCES = sorted(
+    set(CUSTOMER_RESOURCES)
+    | {
+        "vouchers",
+    }
+)
+
+RESOURCES_FOR_ROLES = {
+    AccountType.ADMIN.value: {
+        name: ["read", "write", "update", "delete"] for name in ALL_RESOURCES
+    },
+    AccountType.CUSTOMER.value: CUSTOMER_RESOURCES,
+}
+
+# Path-to-resource mapping. First match wins, so specific patterns come first.
+# Every router prefix in main.py must appear here, otherwise it is denied.
 PATH_TO_RESOURCE_MAPPING = {
-    r"^/users/.*": "users",
-    r"^/bookings/.*": "bookings",
-    r"^/cinemas/.*": "cinemas",
-    r"^/films/.*": "films",
-    r"^/showtimes/.*": "showtimes",
-    r"^/payments/.*": "payments",
-    r"^/reviews/.*": "reviews",
-    r"^/admin/.*": "admin",
-    r"^/genres/.*": "genres",
-    r"^/film-formats/.*": "film_formats",
-    r"^/banners/.*": "banners",
+    r"^/vouchers/validate/?$": "voucher_validation",
+    r"^/auth(/.*)?$": "auth",
+    r"^/users(/.*)?$": "users",
+    r"^/bookings(/.*)?$": "bookings",
+    r"^/cinemas(/.*)?$": "cinemas",
+    r"^/films(/.*)?$": "films",
+    r"^/film-promotions(/.*)?$": "film_promotions",
+    r"^/showtimes(/.*)?$": "showtimes",
+    r"^/payments?(/.*)?$": "payments",
+    r"^/payment-methods(/.*)?$": "payment_methods",
+    r"^/film-reviews(/.*)?$": "reviews",
+    r"^/genres(/.*)?$": "genres",
+    r"^/film-formats(/.*)?$": "film_formats",
+    r"^/seat-categories(/.*)?$": "seat_categories",
+    r"^/services(/.*)?$": "services",
+    r"^/halls(/.*)?$": "halls",
+    r"^/banners(/.*)?$": "banners",
+    r"^/vouchers(/.*)?$": "vouchers",
+    r"^/images(/.*)?$": "images",
+    r"^/seat-booking(/.*)?$": "seat_booking",
+    r"^/ws(/.*)?$": "websocket",
 }
 
 # Define routes that DON'T require authentication
@@ -57,8 +81,9 @@ PUBLIC_ROUTES = [
     r"^/redoc.*",
     r"^/openapi\.json$",
     r"^/health.*",
-    r"^/auth/sign-up$",
-    r"^/auth/forgot-password$",
+    r"^/auth/register$",
+    r"^/auth/login$",
+    r"^/auth/refresh$",
     r"^/payment/vnpay/return.*",  # VNPay user return callback (public)
     r"^/payment/IPN.*",            # VNPay IPN webhook (public, server-to-server, uppercase)
 ]
@@ -71,8 +96,6 @@ PUBLIC_GET_ONLY_ROUTES = [
     r"^/films/[^/]+$",  # View specific film details
     r"^/genres/?$",  # List all genres
     r"^/genres/[^/]+$",  # View specific genre details
-    r"^/casts/?$",  # List all cast members
-    r"^/casts/[^/]+$",  # View specific cast details
     r"^/film-formats/?$",  # List all film formats
     r"^/film-formats/[^/]+$",  # View specific film format details
     r"^/showtimes/?$",  # List all showtimes

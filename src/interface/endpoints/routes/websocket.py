@@ -1,15 +1,19 @@
 import json
 
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query
+import asyncio
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
 
 from config.logging_config import logger
-from src.application.services.auth_service import AuthService
+from src.application.services.authenticator import Authenticator
 from src.containers import AppContainer
 from src.infrastructure.services.redis_service import RedisService
 from src.infrastructure.services.websocket_manager import WebsocketManager
 
 router = APIRouter(prefix="/ws", tags=["WebSocket"])
+
+AUTH_TIMEOUT_SECONDS = 10
 
 
 @router.websocket("/seat-booking/{showtime_id}")
@@ -17,10 +21,9 @@ router = APIRouter(prefix="/ws", tags=["WebSocket"])
 async def websocket_seat_booking(
     websocket: WebSocket,
     showtime_id: str,
-    token: str = Query(...),
     manager: WebsocketManager = Depends(Provide[AppContainer.redis.websocket_manager]),
-    auth_service: AuthService = Depends(
-        Provide[AppContainer.firebase.firebase_auth_service]
+    authenticator: Authenticator = Depends(
+        Provide[AppContainer.auth.authenticator]
     ),
 ):
     """
@@ -29,9 +32,12 @@ async def websocket_seat_booking(
     Args:
         websocket: The WebSocket connection
         showtime_id: The showtime ID to subscribe to
-        token: Authentication token passed as query parameter
         manager: The WebSocket connection manager
-        auth_service: Authentication service for token validation
+        authenticator: Verifies the access token (signature, expiry, revocation, user)
+
+    Authentication: the token is NOT put in the URL (URLs end up in access logs and
+    browser history). After connecting, the client's first message must be
+    ``{"action": "auth", "token": "<access token>"}`` and arrive within 10 seconds.
 
     Message Format:
         Client -> Server:
@@ -51,21 +57,20 @@ async def websocket_seat_booking(
             "message": "Status message"
         }
     """
-    # Validate token and extract user_id
+    await websocket.accept()
     try:
-        decoded_token = await auth_service.validate_token(token)
-        user_id = decoded_token.get("uid")
-
-        if not user_id:
-            await websocket.close(code=1008, reason="Invalid token: user ID not found")
-            return
-
+        first = await asyncio.wait_for(websocket.receive_text(), timeout=AUTH_TIMEOUT_SECONDS)
+        message = json.loads(first)
+        if message.get("action") != "auth" or not message.get("token"):
+            raise ValueError("first message must be an auth message")
+        authenticated = await authenticator.authenticate(message["token"])
+        user_id = authenticated.user.id
     except Exception as e:
-        logger.error(f"WebSocket authentication failed: {e}")
+        logger.warning(f"WebSocket authentication failed: {type(e).__name__}")
         await websocket.close(code=1008, reason="Authentication failed")
         return
 
-    await manager.connect(websocket, showtime_id, user_id)
+    await manager.connect(websocket, showtime_id, user_id, accept=False)
 
     try:
         while True:

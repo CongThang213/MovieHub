@@ -1,5 +1,7 @@
+from datetime import datetime, timedelta
 from typing import List
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.logging_config import logger
@@ -35,12 +37,14 @@ class CreateBookingUseCase:
         showtime_repository: ShowTimeRepository,
         seat_repository: SeatRepository,
         sessionmaker: async_sessionmaker[AsyncSession],
+        hold_minutes: int = 15,
     ):
         self._booking_repository = booking_repository
         self._booking_seat_repository = booking_seat_repository
         self._showtime_repository = showtime_repository
         self._seat_repository = seat_repository
         self._sessionmaker = sessionmaker
+        self._hold = timedelta(minutes=hold_minutes)
 
     async def execute(self, booking_data: BookingCreateDTO) -> BookingResponseDTO:
         logger.info(
@@ -58,6 +62,32 @@ class CreateBookingUseCase:
                         showtime_id=booking_data.showtime_id
                     )
 
+                # Free seats held by unpaid bookings whose hold has run out
+                await self._booking_repository.expire_stale_holds(
+                    session, datetime.now() - self._hold, booking_data.showtime_id
+                )
+
+                # Requested seats, de-duplicated, order preserved
+                seat_ids = list(
+                    dict.fromkeys(s.seat_id for s in booking_data.booking_seats)
+                )
+
+                # Every seat must exist and belong to the showtime's hall
+                seat_halls = await self._seat_repository.get_hall_ids(seat_ids, session)
+                for seat_id in seat_ids:
+                    if seat_id not in seat_halls or seat_halls[seat_id] != getattr(
+                        showtime, "hall_id", None
+                    ):
+                        raise SeatNotFoundException(seat_id=seat_id)
+
+                # Friendly early check; the DB unique index is the real guarantee
+                taken = await self._booking_seat_repository.get_active_seat_ids(
+                    booking_data.showtime_id, seat_ids, session
+                )
+                for seat_id in seat_ids:
+                    if seat_id in taken:
+                        raise SeatAlreadyReservedException(seat_id)
+
                 # Create the booking
                 new_booking = Booking(
                     user_id=booking_data.user_id,
@@ -72,31 +102,18 @@ class CreateBookingUseCase:
                 total_price = 0.0
                 booking_seats_response: List[BookingSeatResponseDTO] = []
 
-                # Process booking seats
-                for seat_data in booking_data.booking_seats:
-                    # Check if seat exists
-                    seat = await self._seat_repository.get_by_id(
-                        seat_data.seat_id, session
-                    )
+                for seat_id in seat_ids:
+                    seat = await self._seat_repository.get_by_id(seat_id, session)
                     if not seat:
-                        raise SeatNotFoundException(seat_id=seat_data.seat_id)
-
-                    # Get the price from the seat's category
+                        raise SeatNotFoundException(seat_id=seat_id)
                     seat_price = seat.category.base_price if seat.category else 0.0
 
-                    # Check if seat is already booked for this showtime
-                    existing_booking_seats = await self._booking_seat_repository.get_booking_seats_by_showtime_id(
-                        booking_data.showtime_id, session
-                    )
-                    for existing_seat in existing_booking_seats:
-                        if existing_seat.seat_id == seat_data.seat_id:
-                            raise SeatAlreadyReservedException(seat_data.seat_id)
-
-                    # Create booking seat
+                    # A concurrent request may win the race between the check
+                    # above and this insert; the unique index rejects the loser.
                     new_booking_seat = BookingSeat(
                         booking_id=created_booking.id,
                         showtime_id=booking_data.showtime_id,
-                        seat_id=seat_data.seat_id,
+                        seat_id=seat_id,
                     )
                     created_booking_seat = await self._booking_seat_repository.create(
                         new_booking_seat, session
@@ -127,6 +144,20 @@ class CreateBookingUseCase:
                     booking_seats=booking_seats_response,
                 )
 
+            except IntegrityError as e:
+                await session.rollback()
+                if "uq_booking_seats_active_showtime_seat" in str(e.orig or e):
+                    logger.warning("Seat already held (lost race): " + str(e.orig))
+                    raise SeatAlreadyReservedException(
+                        seat_id=", ".join(seat_ids) if "seat_ids" in locals() else "unknown"
+                    )
+                raise BookingCreationFailedException(
+                    message="Cannot create booking due to data integrity issue",
+                    details={
+                        "reason": "There was a problem with the booking data",
+                        "suggestion": "Please verify all information and try again",
+                    },
+                )
             except (
                 ShowTimeNotFoundException,
                 SeatNotFoundException,
