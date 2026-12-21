@@ -6,11 +6,50 @@ Safe to run repeatedly: rows use fixed ids and ON CONFLICT DO NOTHING.
 """
 import os
 import sys
+import uuid
 from datetime import datetime, timedelta
 
+import bcrypt
 import psycopg
 
+# Demo accounts. Ids are derived from the email so re-running the seed is idempotent.
+_ID_NAMESPACE = uuid.UUID("6f1f0a6e-5c1e-4c5e-9d3a-0a1b2c3d4e5f")
+DEMO_ADMIN_EMAIL = "admin@example.com"
+DEMO_USER1_EMAIL = "user1@example.com"
+DEMO_USER2_EMAIL = "user2@example.com"
+
+# Local-development passwords, used ONLY when SEED_*_PASSWORD is not set and the
+# environment is not production. They are public (they are in this file): never
+# valid for a real deployment, where the seed refuses to run without real values.
+DEV_ADMIN_PASSWORD = "Dev-Admin#2026"
+DEV_USER_PASSWORD = "Dev-User#2026"
+
 HALL_ROWS = "ABC"
+
+
+def user_id(email: str) -> str:
+    return str(uuid.uuid5(_ID_NAMESPACE, email))
+
+
+def hash_password(password: str, rounds: int | None = None) -> str:
+    rounds = rounds or int(os.environ.get("BCRYPT_ROUNDS", "12"))
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=rounds)).decode()
+
+
+def resolve_passwords(environment: str) -> tuple[str, str]:
+    """(admin_password, user_password). Production must supply both explicitly."""
+    admin = os.environ.get("SEED_ADMIN_PASSWORD")
+    user = os.environ.get("SEED_USER_PASSWORD")
+    if environment.strip().lower() in {"production", "prod"}:
+        if not admin or not user:
+            sys.exit(
+                "Refusing to seed in production without SEED_ADMIN_PASSWORD and "
+                "SEED_USER_PASSWORD (no default passwords are used in production)."
+            )
+        if admin == DEV_ADMIN_PASSWORD or user == DEV_USER_PASSWORD:
+            sys.exit("Refusing to seed in production with the public dev passwords.")
+    return admin or DEV_ADMIN_PASSWORD, user or DEV_USER_PASSWORD
+
 SEATS_PER_ROW = 8
 
 
@@ -21,7 +60,11 @@ def _dsn() -> str:
     return url.replace("postgresql+psycopg://", "postgresql://")
 
 
-def seed(conn: psycopg.Connection) -> dict:
+def seed(
+    conn: psycopg.Connection,
+    admin_password: str = DEV_ADMIN_PASSWORD,
+    user_password: str = DEV_USER_PASSWORD,
+) -> dict:
     now = datetime.utcnow().replace(minute=0, second=0, microsecond=0)
     today = now.replace(hour=0)  # film dates are date-only
     cur = conn.cursor()
@@ -32,10 +75,13 @@ def seed(conn: psycopg.Connection) -> dict:
 
     ins("INSERT INTO cities(id,name,country) VALUES (%s,%s,%s)",
         ("city-hn", "Hanoi", "VN"), ("city-hcm", "Ho Chi Minh City", "VN"))
-    ins("INSERT INTO users(id,email,name,account_type,created_at,password_hash) VALUES (%s,%s,%s,%s,%s,'!')",
-        ("demo-admin", "admin@example.com", "Demo Admin", "ADMIN", now),
-        ("demo-user-1", "user1@example.com", "Demo User 1", "CUSTOMER", now),
-        ("demo-user-2", "user2@example.com", "Demo User 2", "CUSTOMER", now))
+    admin_hash = hash_password(admin_password)
+    user_hash = hash_password(user_password)
+    ins("INSERT INTO users(id,email,name,account_type,created_at,password_hash) "
+        "VALUES (%s,%s,%s,%s,%s,%s)",
+        (user_id(DEMO_ADMIN_EMAIL), DEMO_ADMIN_EMAIL, "Demo Admin", "ADMIN", now, admin_hash),
+        (user_id(DEMO_USER1_EMAIL), DEMO_USER1_EMAIL, "Demo User 1", "CUSTOMER", now, user_hash),
+        (user_id(DEMO_USER2_EMAIL), DEMO_USER2_EMAIL, "Demo User 2", "CUSTOMER", now, user_hash))
     ins("INSERT INTO genres(id,name) VALUES (%s,%s)",
         ("genre-action", "Action"), ("genre-drama", "Drama"), ("genre-comedy", "Comedy"))
     ins("INSERT INTO film_formats(id,name,description,surcharge) VALUES (%s,%s,%s,%s)",
@@ -88,9 +134,11 @@ def seed(conn: psycopg.Connection) -> dict:
 
 
 if __name__ == "__main__":
+    admin_pw, user_pw = resolve_passwords(os.environ.get("ENVIRONMENT", "development"))
     with psycopg.connect(_dsn()) as connection:
-        result = seed(connection)
+        result = seed(connection, admin_pw, user_pw)
     print("Seed complete:", result)
-    print("Demo tokens (only work when FAKE_AUTH_ENABLED=true):")
-    print("  admin:    Authorization: Bearer fake:demo-admin:admin@example.com:admin")
-    print("  customer: Authorization: Bearer fake:demo-user-1:user1@example.com:customer")
+    print(f"Demo logins (POST /auth/login): {DEMO_ADMIN_EMAIL} (admin), "
+          f"{DEMO_USER1_EMAIL} and {DEMO_USER2_EMAIL} (customers)")
+    if admin_pw == DEV_ADMIN_PASSWORD or user_pw == DEV_USER_PASSWORD:
+        print("Using the public DEV passwords from scripts/seed.py (development only).")

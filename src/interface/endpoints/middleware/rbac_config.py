@@ -30,6 +30,7 @@ CUSTOMER_RESOURCES = {
     "seat_booking": ["read", "write"],
     "voucher_validation": ["write"],
     "websocket": ["read"],
+    "auth": ["read", "write"],  # /auth/me and /auth/logout
 }
 
 ALL_RESOURCES = sorted(
@@ -50,6 +51,7 @@ RESOURCES_FOR_ROLES = {
 # Every router prefix in main.py must appear here, otherwise it is denied.
 PATH_TO_RESOURCE_MAPPING = {
     r"^/vouchers/validate/?$": "voucher_validation",
+    r"^/auth(/.*)?$": "auth",
     r"^/users(/.*)?$": "users",
     r"^/bookings(/.*)?$": "bookings",
     r"^/cinemas(/.*)?$": "cinemas",
@@ -79,8 +81,9 @@ PUBLIC_ROUTES = [
     r"^/redoc.*",
     r"^/openapi\.json$",
     r"^/health.*",
-    r"^/auth/sign-up$",
-    r"^/auth/forgot-password$",
+    r"^/auth/register$",
+    r"^/auth/login$",
+    r"^/auth/refresh$",
     r"^/payment/vnpay/return.*",  # VNPay user return callback (public)
     r"^/payment/IPN.*",            # VNPay IPN webhook (public, server-to-server, uppercase)
 ]

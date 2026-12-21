@@ -43,6 +43,10 @@ class AuthSettings(BaseSettings):
         extra="ignore",
     )
 
+    @property
+    def refresh_ttl_seconds(self) -> int:
+        return self.refresh_token_days * 86400
+
     def validate_for_production(self) -> None:
         secret = self.jwt_secret.strip()
         if secret.lower() in INSECURE_JWT_SECRETS:

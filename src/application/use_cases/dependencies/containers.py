@@ -1,9 +1,5 @@
 from dependency_injector import containers, providers
 
-from src.application.use_cases.authentication.forgot_password_use_case import (
-    ForgotPasswordUseCase,
-)
-from src.application.use_cases.authentication.sign_up_use_case import SignUpUseCase
 from src.application.use_cases.banner.create_banner_use_case import (
     CreateBannerUseCase,
 )
@@ -329,20 +325,6 @@ class UseCaseContainer(containers.DeclarativeContainer):
         DeleteBannerUseCase,
         banner_repository=repositories.banner_repository,
         sessionmaker=database.sessionmaker,
-    )
-
-    sign_up_use_case = providers.Factory(
-        SignUpUseCase,
-        auth_service=firebase.firebase_auth_service,
-        user_repository=repositories.user_repository,
-        sessionmaker=database.sessionmaker,
-    )
-
-    forgot_password_use_case = providers.Factory(
-        ForgotPasswordUseCase,
-        email_service=email.email_service,
-        auth_service=firebase.firebase_auth_service,
-        config=config,
     )
 
     update_user_use_case = providers.Factory(

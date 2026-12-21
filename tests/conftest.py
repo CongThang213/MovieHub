@@ -66,15 +66,27 @@ os.environ.update(
 
 PG_DSN = TEST_DB_URL.replace("postgresql+psycopg://", "postgresql://")
 
-ADMIN = {"Authorization": "Bearer fake:demo-admin:admin@example.com:admin"}
+from scripts.seed import (  # noqa: E402
+    DEMO_ADMIN_EMAIL,
+    DEMO_USER1_EMAIL,
+    DEMO_USER2_EMAIL,
+    DEV_ADMIN_PASSWORD,
+    DEV_USER_PASSWORD,
+    hash_password,
+    user_id,
+)
+
+ADMIN_ID = user_id(DEMO_ADMIN_EMAIL)
+USER1_ID = user_id(DEMO_USER1_EMAIL)
+USER2_ID = user_id(DEMO_USER2_EMAIL)
+LOAD_USERS = 20
 
 
-def user_headers(uid: str) -> dict:
-    return {"Authorization": f"Bearer fake:{uid}:{uid}@example.com:customer"}
-
-
-USER1 = user_headers("demo-user-1")
-USER2 = user_headers("demo-user-2")
+async def login(client, email: str, password: str) -> dict:
+    """Real login through POST /auth/login; returns Bearer headers."""
+    r = await client.post("/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
 def sql(query: str, params=None):
@@ -114,11 +126,12 @@ def fresh_data(migrated_database):
 
     with psycopg.connect(PG_DSN) as conn:
         seed(conn)
-        for i in range(1, 31):
+        load_hash = hash_password(DEV_USER_PASSWORD)
+        for i in range(1, LOAD_USERS + 1):
             conn.execute(
                 "INSERT INTO users(id,email,name,account_type,created_at,password_hash) "
-                "VALUES (%s,%s,%s,'CUSTOMER',now(),'!') ON CONFLICT DO NOTHING",
-                (f"load-{i}", f"load-{i}@example.com", f"Load {i}"),
+                "VALUES (%s,%s,%s,'CUSTOMER',now(),%s) ON CONFLICT DO NOTHING",
+                (user_id(f"load-{i}@example.com"), f"load-{i}@example.com", f"Load {i}", load_hash),
             )
         conn.commit()
     yield
@@ -135,6 +148,30 @@ async def client(migrated_database):
             transport=transport, base_url="http://test", timeout=60
         ) as c:
             yield c
+
+
+@pytest_asyncio.fixture
+async def admin(client, fresh_data):
+    return await login(client, DEMO_ADMIN_EMAIL, DEV_ADMIN_PASSWORD)
+
+
+@pytest_asyncio.fixture
+async def user1(client, fresh_data):
+    return await login(client, DEMO_USER1_EMAIL, DEV_USER_PASSWORD)
+
+
+@pytest_asyncio.fixture
+async def user2(client, fresh_data):
+    return await login(client, DEMO_USER2_EMAIL, DEV_USER_PASSWORD)
+
+
+@pytest_asyncio.fixture
+async def load_users(client, fresh_data):
+    """Headers for LOAD_USERS different customers, each logged in for real."""
+    return [
+        await login(client, f"load-{i}@example.com", DEV_USER_PASSWORD)
+        for i in range(1, LOAD_USERS + 1)
+    ]
 
 
 @pytest.fixture

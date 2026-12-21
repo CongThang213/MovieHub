@@ -51,6 +51,7 @@ fake_auth = _env_settings.fake_auth_enabled
 container.wire(
     modules=[
         "src.interface.endpoints.routes.auth",
+        "src.interface.endpoints.dependencies.rate_limit",
         "src.interface.endpoints.routes.user",
         "src.interface.endpoints.routes.image",
         "src.interface.endpoints.routes.genre",
@@ -179,8 +180,10 @@ app = FastAPI(
 
 # Add the authentication middleware BEFORE registering routes
 # This ensures all requests go through authentication first
-auth_service = container.firebase.firebase_auth_service()
-app.add_middleware(AuthMiddleware, auth_service=auth_service)
+app.add_middleware(
+    AuthMiddleware,
+    authenticator_provider=lambda: container.auth.authenticator(),
+)
 
 app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)

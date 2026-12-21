@@ -24,7 +24,13 @@ class WebsocketManager:
         # Structure: {showtime_id: pubsub_listener_task}
         self.pubsub_listeners: Dict[str, any] = {}
 
-    async def connect(self, websocket: WebSocket, showtime_id: str, user_id: str):
+    async def connect(
+        self,
+        websocket: WebSocket,
+        showtime_id: str,
+        user_id: str,
+        accept: bool = True,
+    ):
         """
         Accepts a new WebSocket connection, registers it under the specified showtime,
         and associates it with the given user. If this is the first connection for the
@@ -36,7 +42,8 @@ class WebsocketManager:
             showtime_id: The unique identifier for the showtime session.
             user_id: The unique identifier for the connecting user.
         """
-        await websocket.accept()
+        if accept:
+            await websocket.accept()
 
         if showtime_id not in self._active_connections:
             self._active_connections[showtime_id] = {}

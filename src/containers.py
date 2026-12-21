@@ -8,6 +8,7 @@ from src.infrastructure.gateway.dependencies.payment_gateway_container import (
     PaymentGatewayContainer,
 )
 from src.infrastructure.repositories.dependencies.containers import RepositoryContainer
+from src.infrastructure.security.container import AuthContainer
 from src.infrastructure.services.dependencies.auth_service_containers import (
     FirebaseContainer,
 )
@@ -63,6 +64,15 @@ class AppContainer(containers.DeclarativeContainer):
     # and will use them to create the repositories
     repositories: Container[RepositoryContainer] = providers.Container(
         RepositoryContainer,
+        database=database_settings,
+    )
+
+    # Authentication (JWT, bcrypt, Redis revocation, rate limiting)
+    auth: Container[AuthContainer] = providers.Container(
+        AuthContainer,
+        config=config,
+        redis=redis,
+        repositories=repositories,
         database=database_settings,
     )
 

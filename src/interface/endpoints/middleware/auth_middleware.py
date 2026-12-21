@@ -11,7 +11,8 @@ from src.application.exceptions.auth_exceptions import (
     InsufficientPermissionsError,
     AuthenticationError,
 )
-from src.application.services.auth_service import AuthService
+from src.domain.exceptions.app_exception import AppException
+from src.application.services.authenticator import Authenticator
 from src.domain.enums.account_type import AccountType
 from src.interface.endpoints.middleware.rbac_config import (
     has_permission,
@@ -45,9 +46,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
     Uses centralized exception conversion for consistent error responses.
     """
 
-    def __init__(self, app: FastAPI, auth_service: AuthService):
+    def __init__(self, app: FastAPI, authenticator_provider: Callable[[], Authenticator]):
         super().__init__(app)
-        self._auth_service = auth_service
+        # Resolved lazily: the authenticator needs the DB/Redis wiring of the container
+        self._get_authenticator = authenticator_provider
         self._security = HTTPBearer(auto_error=False)
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
@@ -70,17 +72,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     TokenMissingError("Authentication token is required")
                 )
 
-            # Validate token and get user info
-            user_data = await self._validate_token(token)
-
-            # Extract user role and other info
-            user_role = user_data.get("account_type", AccountType.CUSTOMER)
-            user_id = user_data["user_id"]
+            # Verify the JWT, check revocation and load the user. The role comes from
+            # the database, never from anything the client sends.
+            authenticated = await self._get_authenticator().authenticate(token)
+            user_id = authenticated.user.id
+            user_role = authenticated.user.account_type
 
             # Add user data to request state for endpoints to access
             request.state.user_id = user_id
-            request.state.email = user_data.get("email")
+            request.state.email = authenticated.user.email
             request.state.account_type = user_role
+            request.state.token_claims = authenticated.claims
 
             # Perform RBAC permission check
             if not self._check_rbac_permission(path, method, user_role):
@@ -102,7 +104,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 f"Authenticated request for user {user_id} ({user_role.value}) to {method} {path}"
             )
 
-        except AuthenticationError as e:
+        except AppException as e:
             logger.warning(
                 f"Auth middleware exception: {e.error_code} - {e.message} (Path: {path})"
             )
@@ -150,35 +152,3 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Check if the user role has permission for this resource and action
         return has_permission(user_role.value, resource_name, required_action)
-
-    async def _validate_token(self, token: str) -> dict:
-        """Validate token using the auth service and return user data."""
-        try:
-            # Use the auth service to validate the token
-            decoded_token = await self._auth_service.validate_token(token)
-
-            user_id = decoded_token.get("uid")
-            email = decoded_token.get("email")
-
-            if not user_id:
-                raise AuthenticationError("User ID not found in token")
-
-            # Extract account type from custom claims
-            # (Firebase puts custom claims at root level)
-            account_type_str = decoded_token.get("account_type")
-            try:
-                account_type = (
-                    AccountType(account_type_str)
-                    if account_type_str
-                    else AccountType.CUSTOMER
-                )
-            except ValueError:
-                account_type = AccountType.CUSTOMER
-
-            return {"user_id": user_id, "email": email, "account_type": account_type}
-
-        except AuthenticationError:
-            raise
-        except Exception as e:
-            logger.error(f"Token validation failed: {str(e)}")
-            raise AuthenticationError(f"Invalid authentication credentials: {str(e)}")
