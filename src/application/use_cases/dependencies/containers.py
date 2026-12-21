@@ -270,7 +270,6 @@ class UseCaseContainer(containers.DeclarativeContainer):
 
     repositories = providers.DependenciesContainer()
     cloudinary = providers.DependenciesContainer()
-    firebase = providers.DependenciesContainer()
     database = providers.DependenciesContainer()
     email = providers.DependenciesContainer()
     payment_gateway = providers.DependenciesContainer()

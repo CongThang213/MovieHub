@@ -40,12 +40,9 @@ from src.interface.endpoints.routes.websocket import router as websocket_router
 # Create and configure the dependency injection container
 container = AppContainer()
 
-# Refuse to start with unsafe settings (e.g. fake auth in production)
-_env_settings = container.config().env
-_env_settings.validate_safety()
-if _env_settings.is_production:
+# Refuse to start in production with a missing/default/short JWT secret
+if container.config().env.is_production:
     container.config().auth.validate_for_production()
-fake_auth = _env_settings.fake_auth_enabled
 
 # Wire container resources with endpoints
 container.wire(
@@ -97,15 +94,6 @@ container.wire(
 async def lifespan(app: FastAPI):
     try:
         logger.info("Starting application...")
-
-        # Startup: Initialize Firebase Admin SDK (skipped when fake auth is on)
-        if fake_auth:
-            logger.warning(
-                "FAKE_AUTH_ENABLED is on: Firebase is NOT used. Demo/test only."
-            )
-        else:
-            logger.info("Initializing Firebase Admin SDK")
-            container.firebase.firebase_app()
 
         # Startup: Initialize Cloudinary SDK
         logger.info("Initializing Cloudinary SDK")
@@ -161,10 +149,9 @@ async def lifespan(app: FastAPI):
 API_DESCRIPTION = """
 Movie ticket booking backend: catalogue, showtimes, seat maps, bookings and payments.
 
-**Authentication.** Send `Authorization: Bearer <token>`. In production the token is a
-Firebase ID token. For local demos/tests set `FAKE_AUTH_ENABLED=true` and use
-`fake:<uid>:<email>:<role>` (e.g. `fake:demo-admin:admin@example.com:admin`); the app
-refuses to start with fake auth when `ENVIRONMENT=production`.
+**Authentication.** `POST /auth/register`, then `POST /auth/login` returns a 15-minute
+access token and a single-use 7-day refresh token. Send `Authorization: Bearer <access token>`;
+renew with `POST /auth/refresh`, end the session with `POST /auth/logout`.
 
 **Booking.** `POST /bookings/` holds the chosen seats for `BOOKING_HOLD_MINUTES`
 (default 15) until payment; a seat can have only one active hold per showtime

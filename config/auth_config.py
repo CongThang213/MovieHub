@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Values that must never be used to sign tokens in production.
@@ -10,6 +10,7 @@ INSECURE_JWT_SECRETS = {
     "dev-insecure-change-me",
 }
 MIN_PRODUCTION_SECRET_LENGTH = 32
+DEV_JWT_SECRET = "dev-insecure-change-me"
 
 
 class AuthSettings(BaseSettings):
@@ -17,7 +18,7 @@ class AuthSettings(BaseSettings):
 
     # Secret used to sign JWTs. The default only exists so a fresh dev clone starts;
     # production refuses to start with it (see validate_for_production).
-    jwt_secret: str = Field(default="dev-insecure-change-me")
+    jwt_secret: str = Field(default=DEV_JWT_SECRET)
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
@@ -46,6 +47,12 @@ class AuthSettings(BaseSettings):
     @property
     def refresh_ttl_seconds(self) -> int:
         return self.refresh_token_days * 86400
+
+    @field_validator("jwt_secret", mode="before")
+    @classmethod
+    def _blank_secret_means_dev_default(cls, value):
+        # `JWT_SECRET=` left empty in a .env must not mean "sign with an empty key"
+        return value if value and str(value).strip() else DEV_JWT_SECRET
 
     def validate_for_production(self) -> None:
         secret = self.jwt_secret.strip()

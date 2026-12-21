@@ -130,6 +130,13 @@ def test_token_missing_required_claims_is_rejected():
 
 
 # --- production safety of the secret -----------------------------------------
+def test_blank_secret_falls_back_to_the_insecure_dev_default():
+    s = AuthSettings(_env_file=None, jwt_secret="  ")
+    assert s.jwt_secret == "dev-insecure-change-me"
+    with pytest.raises(RuntimeError):
+        s.validate_for_production()
+
+
 @pytest.mark.parametrize("secret", ["", "secret", "changeme", "dev-insecure-change-me", "short"])
 def test_production_rejects_missing_default_or_short_secret(secret):
     with pytest.raises(RuntimeError):

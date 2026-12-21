@@ -37,7 +37,6 @@ if not urlparse(TEST_DB_URL).path.lstrip("/").endswith("_test"):
 os.environ.update(
     {
         "ENVIRONMENT": "test",
-        "FAKE_AUTH_ENABLED": "true",
         "DATABASE_URL": TEST_DB_URL,
         "DATABASE_URL_ASYNC": TEST_DB_URL,
         "REDIS_URL": TEST_REDIS_URL,

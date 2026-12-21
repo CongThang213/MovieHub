@@ -1,10 +1,11 @@
 # Local demo stack: API + PostgreSQL + Redis.
 #   docker compose up --build        (API on http://localhost:8000, or set API_PORT)
 #   docker compose exec api python -m scripts.seed
+#   login with the seeded accounts (see scripts/seed.py), then use POST /auth/login
 #
-# NOTE: this stack turns FAKE_AUTH_ENABLED on so it runs without Firebase.
-# That is for local demos only; the app refuses to start with it when
-# ENVIRONMENT=production. All values below are throwaway local defaults.
+# All values below are throwaway local defaults for development. JWT_SECRET is not
+# set here on purpose: the app falls back to an insecure dev value and REFUSES to
+# start with it when ENVIRONMENT=production.
 services:
   db:
     image: postgres:16
@@ -37,7 +38,6 @@ services:
       - "${API_PORT:-8000}:8000"
     environment:
       ENVIRONMENT: development
-      FAKE_AUTH_ENABLED: "true"
       DATABASE_URL: postgresql+psycopg://moviehub:moviehub@db:5432/moviehub
       DATABASE_URL_ASYNC: postgresql+psycopg://moviehub:moviehub@db:5432/moviehub
       REDIS_URL: redis://redis:6379/0

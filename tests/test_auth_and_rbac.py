@@ -1,28 +1,8 @@
 import pytest
 
-from config.environment_config import EnvironmentSettings
 from tests.conftest import USER1_ID
 
 J = {"content-type": "application/json"}
-
-
-# --- fake-auth safety switch -------------------------------------------------
-def test_fake_auth_is_off_by_default(monkeypatch):
-    monkeypatch.delenv("FAKE_AUTH_ENABLED", raising=False)
-    assert EnvironmentSettings(_env_file=None).fake_auth_enabled is False
-
-
-@pytest.mark.parametrize("env", ["production", "PROD", "Production"])
-def test_app_refuses_fake_auth_in_production(env):
-    s = EnvironmentSettings(_env_file=None, environment=env, fake_auth_enabled=True)
-    with pytest.raises(RuntimeError, match="Refusing to start"):
-        s.validate_safety()
-
-
-def test_fake_auth_allowed_outside_production():
-    EnvironmentSettings(
-        _env_file=None, environment="development", fake_auth_enabled=True
-    ).validate_safety()
 
 
 # --- authentication ----------------------------------------------------------

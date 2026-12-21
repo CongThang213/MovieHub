@@ -9,9 +9,6 @@ from src.infrastructure.gateway.dependencies.payment_gateway_container import (
 )
 from src.infrastructure.repositories.dependencies.containers import RepositoryContainer
 from src.infrastructure.security.container import AuthContainer
-from src.infrastructure.services.dependencies.auth_service_containers import (
-    FirebaseContainer,
-)
 from src.infrastructure.services.dependencies.email_service_container import (
     EmailServiceContainer,
 )
@@ -32,11 +29,6 @@ class AppContainer(containers.DeclarativeContainer):
     # Create the database container and inject the config
     database_settings: Container[DatabaseContainer] = providers.Container(
         DatabaseContainer, config=config
-    )
-
-    # Create the Firebase container and inject the config
-    firebase: Container[FirebaseContainer] = providers.Container(
-        FirebaseContainer, config=config
     )
 
     # Create the Cloudinary container and inject the config
@@ -80,7 +72,6 @@ class AppContainer(containers.DeclarativeContainer):
     use_cases: Container[UseCaseContainer] = providers.Container(
         UseCaseContainer,
         repositories=repositories,
-        firebase=firebase,
         cloudinary=cloudinary,
         email=email,
         database=database_settings,
