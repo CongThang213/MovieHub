@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.logging_config import logger
 from src.application.dtos.payment_dtos import PaymentCreateDTO, PaymentResponseDTO
+from src.application.services.vnpay_refs import to_txn_ref
 from src.domain.enums.booking_status import BookingStatus
 from src.domain.enums.payment_status import PaymentStatus
 from src.domain.exceptions.booking_exceptions import BookingNotFoundException
@@ -94,7 +95,7 @@ class CreatePaymentUseCase:
         # 4. Call payment gateway AFTER commit
         try:
             payment_url = self._payment_gateway.createPayment(
-                orderId=payment.id,
+                orderId=to_txn_ref(payment.id),
                 amount=payment.amount,
                 metadata={
                     "booking_id": payment.booking_id,

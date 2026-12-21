@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.logging_config import logger
+from src.application.services.vnpay_refs import payment_id_from_txn_ref
 from src.domain.gateway.payment_gateway import PaymentGateway
 from src.domain.repositories.booking_repository import BookingRepository
 
@@ -46,29 +47,29 @@ class ProcessVNPayReturnUseCase:
                 }
 
             # Extract parameters
-            booking_id = params.get("vnp_TxnRef")
+            payment_id = payment_id_from_txn_ref(params.get("vnp_TxnRef"))
             response_code = params.get("vnp_ResponseCode")
             transaction_no = params.get("vnp_TransactionNo")
 
             # Check if payment was successful (response code 00 = success)
             if response_code == "00":
-                logger.info(f"Payment successful for booking {booking_id}")
+                logger.info(f"Payment successful for payment {payment_id}")
                 return {
                     "success": True,
                     "message": "Payment successful. Your booking is being processed.",
                     "code": "SUCCESS",
-                    "booking_id": booking_id,
+                    "payment_id": payment_id,
                     "transaction_no": transaction_no,
                 }
             else:
                 logger.warning(
-                    f"Payment failed for booking {booking_id}, response code: {response_code}"
+                    f"Payment failed for payment {payment_id}, response code: {response_code}"
                 )
                 return {
                     "success": False,
                     "message": "Payment failed",
                     "code": f"PAYMENT_FAILED_{response_code}",
-                    "booking_id": booking_id,
+                    "payment_id": payment_id,
                 }
 
         except Exception as e:

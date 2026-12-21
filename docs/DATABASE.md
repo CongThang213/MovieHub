@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu MovieHub
 
-PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 9 migration trong `migrations/versions/`.
+PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 11 migration trong `migrations/versions/`.
 Tài liệu này được đối chiếu với `\d` trên database test thật (đã chạy `alembic upgrade head`),
 không chỉ dựa vào model. Kiểu cột: `id` là `varchar` (chuỗi); `users.id` là chuỗi chứa UUID do server sinh.
 
@@ -94,7 +94,7 @@ Giá trị `payments.status`: `pending`, `success`, `completed`, `failed`, `refu
 | `booking_seats` | **`UNIQUE (showtime_id, seat_id) WHERE active`** (`uq_booking_seats_active_showtime_seat`) | Một ghế trong một suất chỉ có tối đa 1 dòng "đang giữ/đã bán". |
 | `booking_seats` | FK → `bookings`, `seats`, `showtimes`; index theo booking/seat/showtime | |
 | `bookings` | FK `user_id`, `voucher_id`, `payment_method_id`; index `(status, created_at)` | Index theo trạng thái + thời gian tạo. |
-| `showtimes` | FK `hall_id`, `film_id`, `film_format_id`; index `start_time` | **Không có** ràng buộc chống trùng giờ chiếu trong cùng phòng (tôi chưa kiểm tra tầng ứng dụng có chặn hay không). |
+| `showtimes` | **`EXCLUDE USING gist (hall_id WITH =, tsrange(start_time, end_time) WITH &&)`** (`ex_showtimes_no_overlap`); FK `hall_id`, `film_id`, `film_format_id`; index `start_time` | Một phòng không có hai suất chiếu chồng giờ (khoảng nửa mở `[start, end)`, nên suất sau có thể bắt đầu đúng lúc suất trước kết thúc). Cần extension `btree_gist`. |
 | `payments` | FK `booking_id`, `payment_method_id`; index `booking_id` | **Không có** unique trên `external_txn_id`. |
 | `users` | **`UNIQUE (lower(email))`** (`uq_users_email_lower`) | Email không phân biệt hoa thường. |
 | `seat_rows`, `seats` | FK `ON DELETE CASCADE` (hall→rows→seats) | Xóa phòng thì xóa luôn sơ đồ ghế. |
@@ -124,10 +124,30 @@ Kết quả đo: 20 request đồng thời → luôn đúng 1×201 + 19×409; kh
   `users.is_active`; đổi `users.id` cũ sang UUID và cập nhật mọi FK (bookings, film_reviews, `images.owner_id`).
 - `c4e8a1d7f2b6`: thêm unique `lower(email)`. Schema gốc **không có** unique cho `users.email`
   dù model khai báo `unique=True` (phát hiện qua test đăng ký đồng thời).
+- `d5a9b3c1e7f8`: exclusion constraint chống chồng giờ chiếu. Use case đã có kiểm tra trước khi insert nhưng đó là
+  check-then-insert nên bị race: 10 request đồng thời cùng tạo suất chồng giờ làm xuất hiện nhiều hơn 1 suất trong
+  3/5 lần chạy; sau khi thêm constraint, 6/6 lần chạy đúng 1×201 + 9×409.
+- `e8c2f4a6b1d3`: unique `film_formats.name`.
 - Enum `account_type` chỉ còn `CUSTOMER`, `ADMIN` (đã bỏ `STAFF`).
 
 Cả hai đường nâng cấp (database mới và database schema cũ có dữ liệu) đều có test trong `tests/test_migrations.py`.
 
-## Chưa kiểm chứng
+## Model lệch schema thật (đã chạy so sánh)
 
-- Chưa chạy `alembic check` hoàn chỉnh nên chưa biết còn chỗ nào model lệch schema thật ngoài các chỗ đã nêu.
+`migrations/env.py` trước đây không import các entity nên `alembic check`/autogenerate thấy `target_metadata` rỗng
+(đã sửa). Sau khi sửa, so sánh model với database tạo từ `alembic upgrade head` cho 69 khác biệt (còn 68 sau khi sửa `film_formats.name`):
+
+| Loại | Số | Ý nghĩa |
+|---|---|---|
+| `modify_nullable` | 26 | Model khai báo `NOT NULL` (kiểu `Mapped[str]`) nhưng cột trong DB cho phép NULL (đa số là FK, ví dụ `showtimes.hall_id`, `payments.booking_id`). DB lỏng hơn model. |
+| `remove_index` | 34 | Index `idx_*` có trong migration nhưng model không khai báo. Vô hại (DB vẫn có index). |
+| `add_index` | 4 | Model khai báo `index=True` ở `casts`, `film_formats` nhưng migration không tạo index đó. |
+| `modify_type` | 3 | Khác biểu diễn enum/TEXT (`images.type`, `film_promotions.type`, `casts.biography`), không đổi hành vi. |
+| `remove_column` | 1 | `genres.description` có trong DB, model không có. |
+| `remove_constraint` | 1 | `films.title` unique có trong DB, model không khai báo. |
+
+Điểm đáng chú ý nhất là `film_formats.name`: model khai báo `unique=True` nhưng DB không có (cùng loại lỗi với
+`users.email`). **Đã sửa** ở migration `e8c2f4a6b1d3`; vi phạm unique nay trả `409 ALREADY_EXISTS`.
+
+68 khác biệt còn lại **cố ý chưa sửa**: đa số chỉ là khai báo hình thức (index/nullable có trong DB nhưng model
+khai báo khác), sửa phải đụng hàng chục file model mà không đổi hành vi. Vì vậy `alembic check` hiện vẫn báo có thay đổi và chưa được đưa vào CI.

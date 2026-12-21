@@ -1,3 +1,4 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.exceptions.showtime_exceptions import (
@@ -61,6 +62,16 @@ class UpdateShowTimeUseCase:
                         end_time=str(showtime.end_time),
                     )
 
-            result = await self._showtime_repository.update(showtime, session)
-            await session.commit()
+            try:
+                result = await self._showtime_repository.update(showtime, session)
+                await session.commit()
+            except IntegrityError as e:
+                await session.rollback()
+                if "ex_showtimes_no_overlap" not in str(e):
+                    raise
+                raise ShowTimeConflictException(
+                    hall_id=showtime.hall_id,
+                    start_time=str(showtime.start_time),
+                    end_time=str(showtime.end_time),
+                )
             return result

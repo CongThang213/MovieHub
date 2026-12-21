@@ -38,6 +38,7 @@ class CreateBookingUseCase:
         seat_repository: SeatRepository,
         sessionmaker: async_sessionmaker[AsyncSession],
         hold_minutes: int = 15,
+        payment_grace_minutes: int = 15,
     ):
         self._booking_repository = booking_repository
         self._booking_seat_repository = booking_seat_repository
@@ -45,6 +46,7 @@ class CreateBookingUseCase:
         self._seat_repository = seat_repository
         self._sessionmaker = sessionmaker
         self._hold = timedelta(minutes=hold_minutes)
+        self._payment_grace = timedelta(minutes=payment_grace_minutes)
 
     async def execute(self, booking_data: BookingCreateDTO) -> BookingResponseDTO:
         logger.info(
@@ -64,7 +66,11 @@ class CreateBookingUseCase:
 
                 # Free seats held by unpaid bookings whose hold has run out
                 await self._booking_repository.expire_stale_holds(
-                    session, datetime.now() - self._hold, booking_data.showtime_id
+                    session,
+                    datetime.now() - self._hold,
+                    booking_data.showtime_id,
+                    payment_cutoff=datetime.now() - self._payment_grace,
+                    max_cutoff=datetime.now() - self._hold - self._payment_grace,
                 )
 
                 # Requested seats, de-duplicated, order preserved

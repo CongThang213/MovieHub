@@ -239,7 +239,7 @@ async def vnpay_return(
                 "success": True,
                 "message": result["message"],
                 "data": {
-                    "booking_id": result.get("booking_id"),
+                    "payment_id": result.get("payment_id"),
                     "transaction_no": result.get("transaction_no"),
                 },
             },

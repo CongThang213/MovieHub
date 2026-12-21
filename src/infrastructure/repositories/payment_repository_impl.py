@@ -76,6 +76,17 @@ class PaymentRepositoryImpl(PaymentRepository):
 
         return PaymentEntityMapper.to_domain(payment_entity)
 
+    async def claim_pending(self, payment_id: str, session: AsyncSession) -> bool:
+        result = await session.execute(
+            select(PaymentEntity.id)
+            .where(
+                PaymentEntity.id == payment_id,
+                PaymentEntity.status == PaymentStatus.PENDING.value,
+            )
+            .with_for_update()
+        )
+        return result.scalar_one_or_none() is not None
+
     async def update(self, payment_id: str, session: AsyncSession, **kwargs) -> Payment:
         """Update an existing payment.
 

@@ -1,6 +1,6 @@
 # Xác thực & phân quyền (tự viết, JWT)
 
-Thay thế hoàn toàn Firebase. Mọi thứ dưới đây có trong mã và có test (`tests/test_auth_core.py`,
+Hệ thống xác thực tự viết, không dùng dịch vụ bên ngoài. Mọi thứ dưới đây có trong mã và có test (`tests/test_auth_core.py`,
 `tests/test_auth_flows.py`).
 
 ## Tóm tắt thiết kế

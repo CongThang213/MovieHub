@@ -843,6 +843,7 @@ class UseCaseContainer(containers.DeclarativeContainer):
         seat_repository=repositories.seat_repository,
         sessionmaker=database.sessionmaker,
         hold_minutes=config.provided.booking.hold_minutes,
+        payment_grace_minutes=config.provided.booking.payment_grace_minutes,
     )
 
     expire_stale_bookings_use_case = providers.Factory(
@@ -850,6 +851,7 @@ class UseCaseContainer(containers.DeclarativeContainer):
         booking_repository=repositories.booking_repository,
         sessionmaker=database.sessionmaker,
         hold_minutes=config.provided.booking.hold_minutes,
+        payment_grace_minutes=config.provided.booking.payment_grace_minutes,
     )
 
     get_booking_use_case = providers.Factory(

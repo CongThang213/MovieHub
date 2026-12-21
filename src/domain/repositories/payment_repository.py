@@ -67,6 +67,15 @@ class PaymentRepository(ABC):
         pass
 
     @abstractmethod
+    async def claim_pending(self, payment_id: str, session: AsyncSession) -> bool:
+        """Atomically take a pending payment (row lock until the transaction ends).
+
+        Returns True only for the one caller that finds the payment still pending, so
+        duplicate or concurrent gateway notifications are processed exactly once.
+        """
+        pass
+
+    @abstractmethod
     async def get_pending_by_booking_and_method(
         self, booking_id: str, payment_method_id: str, session: AsyncSession
     ) -> Optional[Payment]:
