@@ -1,4 +1,4 @@
-from typing import List, Optional, Any
+from typing import List, Optional, Any, Set
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -195,3 +195,17 @@ class BookingSeatRepositoryImpl(BookingSeatRepository):
             BookingSeatEntityMapper.to_domain(entity)
             for entity in booking_seat_entities
         ]
+
+    async def get_active_seat_ids(
+        self, showtime_id: str, seat_ids: List[str], session: AsyncSession
+    ) -> Set[str]:
+        if not seat_ids:
+            return set()
+        result = await session.execute(
+            select(BookingSeatEntity.seat_id).where(
+                BookingSeatEntity.showtime_id == showtime_id,
+                BookingSeatEntity.seat_id.in_(seat_ids),
+                BookingSeatEntity.active.is_(True),
+            )
+        )
+        return set(result.scalars().all())

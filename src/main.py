@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
@@ -113,6 +114,24 @@ async def lifespan(app: FastAPI):
         redis_service = container.redis.redis_service()
         await redis_service.connect()
 
+        # Background sweep: cancel unpaid bookings whose seat hold has expired
+        expire_use_case = container.use_cases.expire_stale_bookings_use_case()
+
+        async def _sweep_expired_holds():
+            try:
+                await expire_use_case.execute()
+            except Exception as e:  # keep the scheduler alive
+                logger.error(f"Hold expiry sweep failed: {e}")
+
+        scheduler = AsyncIOScheduler()
+        scheduler.add_job(
+            _sweep_expired_holds,
+            "interval",
+            seconds=container.config().booking.expiry_sweep_seconds,
+            id="expire_stale_bookings",
+        )
+        scheduler.start()
+
         # Store container in app instance for access in routes
         app.container = container
 
@@ -121,6 +140,7 @@ async def lifespan(app: FastAPI):
 
         # Shutdown
         logger.info("Shutting down application...")
+        scheduler.shutdown(wait=False)
 
         # Disconnect Redis
         redis_service = container.redis.redis_service()

@@ -17,6 +17,9 @@ from src.application.use_cases.banner.get_banner_use_case import GetBannerUseCas
 from src.application.use_cases.banner.update_banner_use_case import (
     UpdateBannerUseCase,
 )
+from src.application.use_cases.booking.expire_stale_bookings_use_case import (
+    ExpireStaleBookingsUseCase,
+)
 from src.application.use_cases.booking.create_booking_use_case import (
     CreateBookingUseCase,
 )
@@ -858,6 +861,14 @@ class UseCaseContainer(containers.DeclarativeContainer):
         showtime_repository=repositories.showtime_repository,
         seat_repository=repositories.seat_repository,
         sessionmaker=database.sessionmaker,
+        hold_minutes=config.provided.booking.hold_minutes,
+    )
+
+    expire_stale_bookings_use_case = providers.Factory(
+        ExpireStaleBookingsUseCase,
+        booking_repository=repositories.booking_repository,
+        sessionmaker=database.sessionmaker,
+        hold_minutes=config.provided.booking.hold_minutes,
     )
 
     get_booking_use_case = providers.Factory(

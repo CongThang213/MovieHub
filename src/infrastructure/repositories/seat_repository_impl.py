@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Dict, List, Optional
 
 from sqlalchemy import select, delete
 from sqlalchemy.exc import MultipleResultsFound
@@ -14,6 +14,7 @@ from src.infrastructure.database.models.mappers.seat_entity_mappers import (
     SeatEntityMappers,
 )
 from src.infrastructure.database.models.seat_entity import SeatEntity
+from src.infrastructure.database.models.seat_row_entity import SeatRowEntity
 
 
 class SeatRepositoryImpl(SeatRepository):
@@ -194,3 +195,15 @@ class SeatRepositoryImpl(SeatRepository):
 
         await session.execute(delete(SeatEntity).where(SeatEntity.id == seat_id))
         await session.flush()
+
+    async def get_hall_ids(
+        self, seat_ids: List[str], session: AsyncSession
+    ) -> Dict[str, str]:
+        if not seat_ids:
+            return {}
+        result = await session.execute(
+            select(SeatEntity.id, SeatRowEntity.hall_id)
+            .join(SeatRowEntity, SeatEntity.row_id == SeatRowEntity.id)
+            .where(SeatEntity.id.in_(seat_ids))
+        )
+        return {seat_id: hall_id for seat_id, hall_id in result.all()}

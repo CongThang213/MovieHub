@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import List, Optional, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,5 +94,18 @@ class BookingRepository(ABC):
 
         Returns:
             List of bookings
+        """
+        pass
+
+    @abstractmethod
+    async def expire_stale_holds(
+        self,
+        session: AsyncSession,
+        cutoff: datetime,
+        showtime_id: Optional[str] = None,
+    ) -> int:
+        """Cancel unpaid bookings created before cutoff and free their seats.
+
+        Returns the number of bookings expired.
         """
         pass

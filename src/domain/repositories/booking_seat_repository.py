@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import List, Optional, Any
+from typing import List, Optional, Any, Set
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,4 +113,11 @@ class BookingSeatRepository(ABC):
         Returns:
             List of booking seats
         """
+        pass
+
+    @abstractmethod
+    async def get_active_seat_ids(
+        self, showtime_id: str, seat_ids: List[str], session: AsyncSession
+    ) -> Set[str]:
+        """Return which of seat_ids are currently held by an active booking."""
         pass

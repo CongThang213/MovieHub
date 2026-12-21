@@ -18,6 +18,7 @@ from src.interface.endpoints.schemas.seat_booking_schema import (
 router = APIRouter(prefix="/seat-booking", tags=["Seat Booking"])
 
 
+@inject
 def get_seat_booking_service(
     redis_service: RedisService = Depends(Provide[AppContainer.redis.redis_service]),
     websocket_manager=Depends(Provide[AppContainer.redis.websocket_manager]),

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -118,4 +118,11 @@ class SeatRepository(ABC):
             seat_id: The ID of the seat to delete
             session: The database session to use
         """
+        pass
+
+    @abstractmethod
+    async def get_hall_ids(
+        self, seat_ids: List[str], session: AsyncSession
+    ) -> Dict[str, str]:
+        """Map seat id -> hall id for the given seats (unknown ids are omitted)."""
         pass
