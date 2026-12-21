@@ -7,8 +7,10 @@ from fastapi.exceptions import RequestValidationError
 from config.logging_config import logger
 from src.containers import AppContainer
 from src.domain.exceptions.app_exception import AppException
+from sqlalchemy.exc import IntegrityError
 from src.interface.endpoints.exception_handler import (
     app_exception_handler,
+    integrity_error_handler,
     validation_exception_handler,
 )
 from src.interface.endpoints.middleware.auth_middleware import AuthMiddleware
@@ -174,6 +176,7 @@ app.add_middleware(
 
 app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(IntegrityError, integrity_error_handler)
 
 # Register routers
 app.include_router(auth_router)
