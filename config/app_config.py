@@ -1,5 +1,6 @@
 from config.cloudinary_config import CloudinarySettings
 from config.database_config import DatabaseSettings
+from config.environment_config import EnvironmentSettings
 from config.firebase_config import FirebaseSettings
 from config.mailersend_config import MailerSendSettings
 from config.project_config import ProjectSettings
@@ -8,6 +9,7 @@ from config.vnpay_config import VNPaySettings
 
 
 class AppSettings:
+    env: EnvironmentSettings = EnvironmentSettings()
     project: ProjectSettings = ProjectSettings()
     database: DatabaseSettings = DatabaseSettings()
     firebase: FirebaseSettings = FirebaseSettings()

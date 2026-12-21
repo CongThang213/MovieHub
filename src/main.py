@@ -39,6 +39,11 @@ from src.interface.endpoints.routes.websocket import router as websocket_router
 # Create and configure the dependency injection container
 container = AppContainer()
 
+# Refuse to start with unsafe settings (e.g. fake auth in production)
+_env_settings = container.config().env
+_env_settings.validate_safety()
+fake_auth = _env_settings.fake_auth_enabled
+
 # Wire container resources with endpoints
 container.wire(
     modules=[
@@ -90,9 +95,14 @@ async def lifespan(app: FastAPI):
     try:
         logger.info("Starting application...")
 
-        # Startup: Initialize Firebase Admin SDK
-        logger.info("Initializing Firebase Admin SDK")
-        container.firebase.firebase_app()
+        # Startup: Initialize Firebase Admin SDK (skipped when fake auth is on)
+        if fake_auth:
+            logger.warning(
+                "FAKE_AUTH_ENABLED is on: Firebase is NOT used. Demo/test only."
+            )
+        else:
+            logger.info("Initializing Firebase Admin SDK")
+            container.firebase.firebase_app()
 
         # Startup: Initialize Cloudinary SDK
         logger.info("Initializing Cloudinary SDK")

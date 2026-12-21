@@ -2,6 +2,7 @@ import firebase_admin
 from dependency_injector import containers, providers
 from firebase_admin import credentials
 
+from src.infrastructure.services.fake_auth_service import FakeAuthService
 from src.infrastructure.services.firebase_auth_service_impl import FirebaseAuthService
 
 
@@ -32,4 +33,12 @@ class FirebaseContainer(containers.DeclarativeContainer):
         app=firebase_app,
     )
 
-    firebase_auth_service = providers.Singleton(FirebaseAuthService)
+    # FAKE_AUTH_ENABLED=true swaps in a local stand-in (demo/tests only, never production).
+    firebase_auth_service = providers.Singleton(
+        lambda config: (
+            FakeAuthService()
+            if config.env.fake_auth_enabled
+            else FirebaseAuthService()
+        ),
+        config=config,
+    )
