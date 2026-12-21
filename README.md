@@ -26,7 +26,7 @@ Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trú
 - **Xác thực JWT tự viết**: access 15 phút, refresh xoay vòng + phát hiện dùng lại, blacklist Redis,
   bcrypt, rate limit bằng Redis. Vai trò đọc từ DB mỗi request. Xem [docs/AUTH.md](docs/AUTH.md).
 - **RBAC mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
-- **148 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
+- **149 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
   (DB mới và DB schema cũ có dữ liệu). CI bằng GitHub Actions (ruff + pytest).
 
 ## Chạy thử nhanh (Docker)
@@ -132,7 +132,7 @@ ruff check .
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `pytest -q` | 148 test pass (~60 giây, máy phát triển Windows 11) |
+| `pytest -q` | 149 test pass (~60 giây, máy phát triển Windows 11) |
 | 20 request đồng thời đặt cùng 1 ghế (3 ghế khác nhau) | mỗi lần đúng **1 × 201 và 19 × 409**; DB có đúng 1 dòng active |
 | Cùng thí nghiệm khi bỏ unique index (đối chứng) | **15** và **9** (trên 20) request cùng thành công cho 1 ghế |
 | Code gốc (trước khi sửa), 20 request đồng thời | **2** request cùng thành công cho 1 ghế |

@@ -81,3 +81,19 @@ async def test_users_cannot_read_each_others_bookings(client, admin, user1, user
     assert (await client.get(f"/bookings/{bid}", headers=admin)).status_code == 200
     mine = await client.get(f"/bookings/users/{USER1_ID}/bookings", headers=user1)
     assert mine.status_code == 200 and len(mine.json()) == 1
+
+
+async def test_openapi_marks_exactly_the_protected_operations_with_bearer(client):
+    """Swagger only sends the token for operations that declare security."""
+    from src.interface.endpoints.middleware.rbac_config import is_public_route
+
+    spec = (await client.get("/openapi.json")).json()
+    checked = 0
+    for path, ops in spec["paths"].items():
+        for method, op in ops.items():
+            if method not in ("get", "post", "put", "patch", "delete"):
+                continue
+            checked += 1
+            assert bool(op.get("security")) == (not is_public_route(path, method)), (method, path)
+    assert checked >= 100
+    assert "HTTPBearer" in spec["components"]["securitySchemes"]
