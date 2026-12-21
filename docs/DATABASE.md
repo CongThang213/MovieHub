@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu MovieHub
 
-PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 10 migration trong `migrations/versions/`.
+PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 11 migration trong `migrations/versions/`.
 Tài liệu này được đối chiếu với `\d` trên database test thật (đã chạy `alembic upgrade head`),
 không chỉ dựa vào model. Kiểu cột: `id` là `varchar` (chuỗi); `users.id` là chuỗi chứa UUID do server sinh.
 
@@ -127,6 +127,7 @@ Kết quả đo: 20 request đồng thời → luôn đúng 1×201 + 19×409; kh
 - `d5a9b3c1e7f8`: exclusion constraint chống chồng giờ chiếu. Use case đã có kiểm tra trước khi insert nhưng đó là
   check-then-insert nên bị race: 10 request đồng thời cùng tạo suất chồng giờ làm xuất hiện nhiều hơn 1 suất trong
   3/5 lần chạy; sau khi thêm constraint, 6/6 lần chạy đúng 1×201 + 9×409.
+- `e8c2f4a6b1d3`: unique `film_formats.name`.
 - Enum `account_type` chỉ còn `CUSTOMER`, `ADMIN` (đã bỏ `STAFF`).
 
 Cả hai đường nâng cấp (database mới và database schema cũ có dữ liệu) đều có test trong `tests/test_migrations.py`.
@@ -134,7 +135,7 @@ Cả hai đường nâng cấp (database mới và database schema cũ có dữ 
 ## Model lệch schema thật (đã chạy so sánh)
 
 `migrations/env.py` trước đây không import các entity nên `alembic check`/autogenerate thấy `target_metadata` rỗng
-(đã sửa). Sau khi sửa, so sánh model với database tạo từ `alembic upgrade head` cho 69 khác biệt:
+(đã sửa). Sau khi sửa, so sánh model với database tạo từ `alembic upgrade head` cho 69 khác biệt (còn 68 sau khi sửa `film_formats.name`):
 
 | Loại | Số | Ý nghĩa |
 |---|---|---|
@@ -145,8 +146,8 @@ Cả hai đường nâng cấp (database mới và database schema cũ có dữ 
 | `remove_column` | 1 | `genres.description` có trong DB, model không có. |
 | `remove_constraint` | 1 | `films.title` unique có trong DB, model không khai báo. |
 
-Điểm đáng chú ý nhất: **`film_formats.name`** model khai báo `unique=True` nhưng DB **không có** unique
-(cùng loại lỗi với `users.email`, đã sửa ở `c4e8a1d7f2b6`). Chưa sửa vì use case tạo format chưa xử lý lỗi trùng
-và thêm unique sẽ biến việc tạo trùng thành lỗi 500.
+Điểm đáng chú ý nhất là `film_formats.name`: model khai báo `unique=True` nhưng DB không có (cùng loại lỗi với
+`users.email`). **Đã sửa** ở migration `e8c2f4a6b1d3`; vi phạm unique nay trả `409 ALREADY_EXISTS`.
 
-Các khác biệt này chưa được sửa hết; `alembic check` hiện vẫn báo có thay đổi.
+68 khác biệt còn lại **cố ý chưa sửa**: đa số chỉ là khai báo hình thức (index/nullable có trong DB nhưng model
+khai báo khác), sửa phải đụng hàng chục file model mà không đổi hành vi. Vì vậy `alembic check` hiện vẫn báo có thay đổi và chưa được đưa vào CI.

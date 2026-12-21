@@ -13,7 +13,7 @@ Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trú
 
 ## Điểm chính
 
-- **108 endpoint HTTP** (+1 WebSocket), 26 bảng, 111 use case, 10 migration.
+- **108 endpoint HTTP** (+1 WebSocket), 26 bảng, 111 use case, 11 migration.
 - **Chống đặt trùng ghế ở tầng database**: unique index một phần
   `(showtime_id, seat_id) WHERE active` trên `booking_seats`; người thua nhận `409`.
   Giải thích: [docs/DATABASE.md](docs/DATABASE.md).
@@ -26,7 +26,7 @@ Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trú
 - **Xác thực JWT tự viết**: access 15 phút, refresh xoay vòng + phát hiện dùng lại, blacklist Redis,
   bcrypt, rate limit bằng Redis. Vai trò đọc từ DB mỗi request. Xem [docs/AUTH.md](docs/AUTH.md).
 - **RBAC mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
-- **145 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
+- **148 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
   (DB mới và DB schema cũ có dữ liệu). CI bằng GitHub Actions (ruff + pytest).
 
 ## Chạy thử nhanh (Docker)
@@ -85,7 +85,7 @@ flowchart LR
 | `src/application` | 111 use case, DTO, service interface |
 | `src/infrastructure` | SQLAlchemy entity + repository, Redis, bảo mật JWT, VNPay, Cloudinary, MailerSend |
 | `src/interface` | FastAPI routes, schema, middleware xác thực/RBAC |
-| `migrations/` | Alembic (10 migration) |
+| `migrations/` | Alembic (11 migration) |
 
 Dependency injection bằng `dependency-injector`.
 
@@ -132,7 +132,7 @@ ruff check .
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `pytest -q` | 145 test pass (~60 giây, máy phát triển Windows 11) |
+| `pytest -q` | 148 test pass (~60 giây, máy phát triển Windows 11) |
 | 20 request đồng thời đặt cùng 1 ghế (3 ghế khác nhau) | mỗi lần đúng **1 × 201 và 19 × 409**; DB có đúng 1 dòng active |
 | Cùng thí nghiệm khi bỏ unique index (đối chứng) | **15** và **9** (trên 20) request cùng thành công cho 1 ghế |
 | Code gốc (trước khi sửa), 20 request đồng thời | **2** request cùng thành công cho 1 ghế |
@@ -167,13 +167,13 @@ phòng, thể loại... `GET /bookings/` (toàn bộ) chỉ admin; xem booking/p
   về các mã phản hồi và định dạng ngày.
 - Chưa có test cho: upload ảnh, voucher. (Quyền sở hữu đánh giá đã có test; khi viết test phát hiện customer không xóa được
   đánh giá của chính mình do thiếu quyền `delete` trong RBAC, đã sửa.)
-- Tạo suất chiếu với `hall_id` không tồn tại trả lỗi 500 (vi phạm FK chưa được chuyển thành 4xx).
+- Vi phạm ràng buộc DB không lường trước (FK, unique) được chuyển thành 4xx bằng handler chung (`INTEGRITY_ERROR` v.v.), không lộ SQL.
 - Chỉ có hai vai trò: `ADMIN`, `CUSTOMER` (đã bỏ `STAFF`). Bảng `cities` chưa có API (chỉ seed bằng SQL).
 - Router/use case `film_cast` và `film_trailer` có mã nhưng chưa có route; `PATCH/DELETE /films/{id}` chưa có.
 - Rate limit chỉ áp cho `/auth/register|login|refresh`. Chưa có cache lịch chiếu hay đo hiệu năng.
 - Không có đặt lại mật khẩu (`/auth/forgot-password` đã xóa vì cần email thật chưa kiểm chứng), không có xác minh email/2FA. Xem [docs/AUTH.md](docs/AUTH.md).
 - Một lần chạy đầy đủ từng có 1 test (`test_forwarded_header_is_ignored_unless_proxy_is_trusted`) fail khi máy đang treo bất thường; **không tái hiện được** (3 lần chạy sau đều 128/128 (lúc đó chưa có test IPN)). Nghi do cửa sổ rate limit 60 giây trôi qua trong lúc máy đứng.
-- Chưa chạy `alembic check` hoàn chỉnh nên có thể còn chỗ model lệch schema (xem [docs/DATABASE.md](docs/DATABASE.md)).
+- Còn 68 chỗ khai báo model lệch schema thật (chủ yếu hình thức, xem [docs/DATABASE.md](docs/DATABASE.md)); `alembic check` chưa sạch nên chưa đưa vào CI.
 - Một khóa dịch vụ cũ (đã bị gỡ khỏi mã) vẫn còn trong **lịch sử git** của commit gốc; cần xoay khóa đó và đổi mật khẩu admin cũ. Mã hiện tại không còn dùng nó.
 - Windows: dùng `127.0.0.1` thay vì `localhost` cho Postgres khi chạy ngoài Docker
   (IPv6 làm kết nối treo); `tests/conftest.py` đã xử lý event loop cho Windows.
