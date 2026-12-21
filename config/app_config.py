@@ -1,3 +1,4 @@
+from config.auth_config import AuthSettings
 from config.booking_config import BookingSettings
 from config.cloudinary_config import CloudinarySettings
 from config.database_config import DatabaseSettings
@@ -10,6 +11,7 @@ from config.vnpay_config import VNPaySettings
 
 
 class AppSettings:
+    auth: AuthSettings = AuthSettings()
     booking: BookingSettings = BookingSettings()
     env: EnvironmentSettings = EnvironmentSettings()
     project: ProjectSettings = ProjectSettings()

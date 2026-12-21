@@ -53,6 +53,12 @@ os.environ.update(
         "VNPAY_HASH_SECRET": "x",
         "VNPAY_PAYMENT_URL": "http://localhost/pay",
         "VNPAY_RETURN_URL": "http://localhost/return",
+        "JWT_SECRET": "test-only-secret-0123456789-abcdefghijklmnop",
+        "BCRYPT_ROUNDS": "4",  # fast hashing in tests only
+        # generous limits so ordinary tests never trip them; rate-limit tests lower them
+        "REGISTER_LIMIT": "1000",
+        "LOGIN_LIMIT": "1000",
+        "REFRESH_LIMIT": "1000",
         "BOOKING_HOLD_MINUTES": "15",
         "BOOKING_EXPIRY_SWEEP_SECONDS": "3600",  # tests drive expiry explicitly
     }
@@ -92,7 +98,10 @@ def migrated_database():
 
 @pytest.fixture(autouse=True)
 def fresh_data(migrated_database):
-    """Empty every table, then load the demo seed + 30 extra customers."""
+    """Empty every table and Redis, then load the demo seed + 30 extra customers."""
+    import redis as _redis
+
+    _redis.Redis.from_url(TEST_REDIS_URL).flushdb()
     tables = [
         r[0]
         for r in sql(

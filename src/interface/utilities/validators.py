@@ -13,7 +13,7 @@ class ValidationConfig:
 
     # Password validation
     password_min_length: int = 8
-    password_max_length: int = 128
+    password_max_length: int = 72  # bcrypt only uses the first 72 bytes
     password_require_uppercase: bool = True
     password_require_lowercase: bool = True
     password_require_digit: bool = True
@@ -23,6 +23,8 @@ class ValidationConfig:
     # Date of birth validation
     dob_allow_future: bool = False
 
+
+BCRYPT_MAX_BYTES = 72
 
 # Default configuration instance
 DEFAULT_CONFIG = ValidationConfig()
@@ -82,19 +84,21 @@ def validate_password(
     min_len = min_length or config.password_min_length
     max_len = max_length or config.password_max_length
 
-    stripped_value = value.strip()
-    length = len(stripped_value)
+    # The password is kept exactly as typed (no trimming): login must hash the same bytes.
+    length = len(value)
 
-    if not stripped_value:
+    if not value.strip():
         raise ValueError("Password cannot be empty or blank")
 
-    if current_password and stripped_value == current_password:
+    if current_password and value == current_password:
         raise ValueError("New password must be different from current password")
 
     if length < min_len:
         raise ValueError(f"Password must be at least {min_len} characters long")
-    if length > max_len:
-        raise ValueError(f"Password cannot exceed {max_len} characters")
+    if length > max_len or len(value.encode("utf-8")) > BCRYPT_MAX_BYTES:
+        raise ValueError(
+            f"Password cannot exceed {max_len} characters ({BCRYPT_MAX_BYTES} bytes)"
+        )
 
     # Build patterns based on configuration
     patterns = []
@@ -109,10 +113,10 @@ def validate_password(
         patterns.append((special_pattern, "at least one special character"))
 
     for pattern, message in patterns:
-        if not re.search(pattern, stripped_value):
+        if not re.search(pattern, value):
             raise ValueError(f"Password must contain {message}")
 
-    return stripped_value
+    return value
 
 
 def validate_dob(

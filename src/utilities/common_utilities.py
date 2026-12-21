@@ -12,7 +12,12 @@ def to_exception_response(exception: AppException) -> JSONResponse:
         details=exception.details,
     )
 
+    headers = None
+    if exception.status_code == 429 and exception.details:
+        headers = {"Retry-After": str(exception.details.get("retry_after", 60))}
+
     return JSONResponse(
         status_code=exception.status_code,
         content=error_response.model_dump(exclude_none=True),
+        headers=headers,
     )

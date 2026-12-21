@@ -43,6 +43,8 @@ container = AppContainer()
 # Refuse to start with unsafe settings (e.g. fake auth in production)
 _env_settings = container.config().env
 _env_settings.validate_safety()
+if _env_settings.is_production:
+    container.config().auth.validate_for_production()
 fake_auth = _env_settings.fake_auth_enabled
 
 # Wire container resources with endpoints

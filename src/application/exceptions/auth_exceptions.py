@@ -107,3 +107,17 @@ class InsufficientPermissionsError(AppException):
             message=message,
             details=details if details else None,
         )
+
+
+class RateLimitExceededError(AppException):
+    def __init__(self, retry_after: int = 60):
+        """
+        Exception raised when a client sends too many requests.
+        :param retry_after: Seconds until the client may retry.
+        """
+        super().__init__(
+            status_code=429,  # HTTP 429 Too Many Requests
+            error_code="RATE_LIMIT_EXCEEDED",
+            message="Too many requests. Please try again later.",
+            details={"retry_after": retry_after},
+        )

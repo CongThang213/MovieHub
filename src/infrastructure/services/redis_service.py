@@ -20,6 +20,13 @@ class RedisService:
         self._redis_client: Optional[aioredis.Redis] = None
         self.pubsub = None
 
+    @property
+    def client(self) -> aioredis.Redis:
+        """The connected Redis client (available after connect())."""
+        if self._redis_client is None:
+            raise RuntimeError("Redis is not connected")
+        return self._redis_client
+
     @staticmethod
     def seat_key(showtime_id: str, seat_id: str) -> str:
         """Generate the Redis key for a seat reservation."""
