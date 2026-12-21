@@ -103,8 +103,14 @@ class BookingRepository(ABC):
         session: AsyncSession,
         cutoff: datetime,
         showtime_id: Optional[str] = None,
+        payment_cutoff: Optional[datetime] = None,
+        max_cutoff: Optional[datetime] = None,
     ) -> int:
         """Cancel unpaid bookings created before cutoff and free their seats.
+
+        Bookings that have a pending payment created at or after payment_cutoff
+        are skipped (the customer is still paying), unless the booking was created
+        before max_cutoff (hard cap on how long payment attempts can extend a hold).
 
         Returns the number of bookings expired.
         """

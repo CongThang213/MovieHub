@@ -46,14 +46,11 @@ class VNPayPaymentGateway(PaymentGateway):
         return self._paymentUrl + "?" + queryString + "&vnp_SecureHash=" + hashValue
 
     def verifyPayment(self, params: dict) -> bool:
-        vnp_SecureHash = params["vnp_SecureHash"]
-
-        # Remove hash params
-        if "vnp_SecureHash" in params.keys():
-            del params["vnp_SecureHash"]
-
-        if "vnp_SecureHashType" in params.keys():
-            del params["vnp_SecureHashType"]
+        params = dict(params)  # never mutate the caller's dict
+        vnp_SecureHash = params.pop("vnp_SecureHash", None)
+        params.pop("vnp_SecureHashType", None)
+        if not vnp_SecureHash:
+            return False
 
         # Sort by keys and create query string
         sortedParams = sorted(params.items())
@@ -72,7 +69,7 @@ class VNPayPaymentGateway(PaymentGateway):
                     )
         hashValue = self.__hmacsha512(self._hashSecret, signed_query_string)
 
-        return vnp_SecureHash == hashValue
+        return hmac.compare_digest(str(vnp_SecureHash).lower(), hashValue)
 
     @staticmethod
     def __hmacsha512(key, data):

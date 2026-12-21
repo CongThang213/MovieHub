@@ -14,16 +14,22 @@ class ExpireStaleBookingsUseCase:
         booking_repository: BookingRepository,
         sessionmaker: async_sessionmaker[AsyncSession],
         hold_minutes: int,
+        payment_grace_minutes: int = 15,
     ):
         self._booking_repository = booking_repository
         self._sessionmaker = sessionmaker
         self._hold = timedelta(minutes=hold_minutes)
+        self._payment_grace = timedelta(minutes=payment_grace_minutes)
 
     async def execute(self) -> int:
-        cutoff = datetime.now() - self._hold
+        now = datetime.now()
+        cutoff = now - self._hold
         async with self._sessionmaker() as session:
             expired = await self._booking_repository.expire_stale_holds(
-                session, cutoff
+                session,
+                cutoff,
+                payment_cutoff=now - self._payment_grace,
+                max_cutoff=cutoff - self._payment_grace,
             )
             await session.commit()
         if expired:

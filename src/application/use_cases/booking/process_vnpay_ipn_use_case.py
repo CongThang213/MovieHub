@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.logging_config import logger
+from src.application.services.vnpay_refs import payment_id_from_txn_ref
 from src.domain.enums.booking_status import BookingStatus
 from src.domain.enums.payment_status import PaymentStatus
 from src.domain.gateway.payment_gateway import PaymentGateway
@@ -12,9 +13,14 @@ from src.domain.repositories.payment_repository import PaymentRepository
 
 
 class ProcessVNPayIPNUseCase:
-    """
-    Use case for processing VNPay IPN (Instant Payment Notification) callback.
-    This is called by VNPay server to notify payment status.
+    """Process VNPay's server-to-server payment notification (IPN).
+
+    ``vnp_TxnRef`` is our payment id (see ``vnpay_refs``). The handler is idempotent:
+    the payment row is claimed under a lock, so a repeated or concurrent IPN for the
+    same payment changes nothing the second time.
+
+    RspCode: 00 ok, 01 order not found, 02 already confirmed, 04 invalid amount,
+    97 invalid signature, 99 unknown error (VNPay's documented codes).
     """
 
     def __init__(
@@ -32,135 +38,113 @@ class ProcessVNPayIPNUseCase:
         self._sessionmaker = sessionmaker
 
     async def execute(self, params: dict) -> dict:
-        """
-        Process VNPay IPN callback.
+        if not self._payment_gateway.verifyPayment(params):
+            logger.error("Invalid VNPay signature in IPN")
+            return {"RspCode": "97", "Message": "Invalid signature"}
 
-        Args:
-            params: Query parameters from VNPay IPN
-
-        Returns:
-            dict: Response to send back to VNPay (RspCode and Message)
-        """
-        logger.info(f"Processing VNPay IPN callback with params: {params}")
+        payment_id = payment_id_from_txn_ref(params.get("vnp_TxnRef"))
+        response_code = params.get("vnp_ResponseCode")
+        transaction_no = params.get("vnp_TransactionNo")
+        try:
+            amount = float(params.get("vnp_Amount", 0)) / 100  # VNPay sends amount * 100
+        except ValueError:
+            return {"RspCode": "04", "Message": "Invalid amount"}
 
         async with self._sessionmaker() as session:
             try:
-                # Verify payment signature
-                is_valid = self._payment_gateway.verifyPayment(params)
-
-                if not is_valid:
-                    logger.error("Invalid VNPay signature in IPN")
-                    return {"RspCode": "97", "Message": "Invalid signature"}
-
-                # Extract parameters
-                booking_id = params.get("vnp_TxnRef")
-                response_code = params.get("vnp_ResponseCode")
-                transaction_no = params.get("vnp_TransactionNo")
-                amount = (
-                    float(params.get("vnp_Amount", 0)) / 100
-                )  # VNPay sends amount * 100
-
-                # Get booking
-                booking = await self._booking_repository.get_by_id(booking_id, session)
-                if not booking:
-                    logger.error(f"Booking {booking_id} not found in IPN")
+                payment = (
+                    await self._payment_repository.get_by_id(payment_id, session)
+                    if payment_id
+                    else None
+                )
+                if not payment:
+                    logger.error(f"IPN for unknown payment ref {params.get('vnp_TxnRef')}")
                     return {"RspCode": "01", "Message": "Order not found"}
 
-                # Check if already processed (to handle duplicate IPN)
-                if booking.status in [BookingStatus.PAID, BookingStatus.CANCELLED]:
-                    logger.info(
-                        f"Booking {booking_id} already processed, status: {booking.status}"
-                    )
-                    return {"RspCode": "00", "Message": "Already processed"}
-
-                # Verify amount matches
-                if booking.total_price != amount:
+                if payment.amount != amount:
                     logger.error(
-                        f"Amount mismatch for booking {booking_id}: expected {booking.total_price}, got {amount}"
+                        f"IPN amount mismatch for payment {payment.id}: "
+                        f"expected {payment.amount}, got {amount}"
                     )
                     return {"RspCode": "04", "Message": "Invalid amount"}
 
-                # Check if payment was successful (response code 00 = success)
+                if not await self._payment_repository.claim_pending(payment.id, session):
+                    # Already confirmed/failed by an earlier notification
+                    return {"RspCode": "02", "Message": "Order already confirmed"}
+
+                booking = await self._booking_repository.get_by_id(
+                    payment.booking_id, session
+                )
+                if not booking:
+                    return {"RspCode": "01", "Message": "Order not found"}
+
+                meta = {**(payment.metadata or {}), "vnp_ipn_response": params}
+                now = datetime.now()
+
                 if response_code == "00":
-                    # Update booking status to PAID
-                    await self._booking_repository.update(
-                        booking_id,
-                        session,
-                        status=BookingStatus.PAID.value,
-                        paid_at=datetime.now(),
-                        payment_reference=transaction_no,
-                    )
-
-                    # Generate ticket codes for all booking seats
-                    booking_seats = await self._booking_seat_repository.get_booking_seats_by_booking_id(
-                        booking_id, session
-                    )
-                    current_time = datetime.now()
-                    for booking_seat in booking_seats:
-                        ticket_code = booking_seat.generate_ticket_code()
-                        await self._booking_seat_repository.update(
-                            booking_seat.id,
-                            session,
-                            purchased_at=current_time,
-                            ticket_code=ticket_code,
-                        )
-
-                    # Get or create payment record
-                    payment = await self._payment_repository.get_by_booking_id(
-                        booking_id, session
-                    )
-                    if payment:
-                        # Update existing payment
-                        await self._payment_repository.update(
-                            payment.id,
-                            session,
-                            status=PaymentStatus.SUCCESS.value,
-                            external_txn_id=transaction_no,
-                            confirmed_at=datetime.now(),
-                            metadata={**payment.metadata, "vnp_ipn_response": params},
-                        )
+                    if booking.status == BookingStatus.CREATED:
+                        await self._confirm(session, booking.id, transaction_no, now)
                     else:
+                        # Paid after the hold expired / booking cancelled: the seats may
+                        # already belong to someone else, so we do NOT resurrect the booking.
+                        meta["needs_refund"] = True
                         logger.warning(
-                            f"Payment record not found for booking {booking_id} in IPN"
+                            f"IPN: payment {payment.id} succeeded but booking "
+                            f"{booking.id} is {booking.status}; flagged needs_refund"
                         )
-
-                    await session.commit()
-
-                    logger.info(f"IPN: Payment successful for booking {booking_id}")
-                    return {"RspCode": "00", "Message": "Confirm Success"}
+                    await self._payment_repository.update(
+                        payment.id,
+                        session,
+                        status=PaymentStatus.SUCCESS.value,
+                        external_txn_id=transaction_no,
+                        confirmed_at=now,
+                        metadata=meta,
+                    )
                 else:
-                    # Payment failed - update booking to CANCELLED
-                    await self._booking_repository.update(
-                        booking_id, session, status=BookingStatus.CANCELLED.value
+                    meta["failure_reason"] = f"VNPay response code: {response_code}"
+                    await self._payment_repository.update(
+                        payment.id,
+                        session,
+                        status=PaymentStatus.FAILED.value,
+                        metadata=meta,
                     )
+                    if booking.status == BookingStatus.CREATED:
+                        await self._release(session, booking.id)
 
-                    # Update payment status to FAILED
-                    payment = await self._payment_repository.get_by_booking_id(
-                        booking_id, session
-                    )
-                    if payment:
-                        await self._payment_repository.update(
-                            payment.id,
-                            session,
-                            status=PaymentStatus.FAILED.value,
-                            metadata={
-                                **payment.metadata,
-                                "vnp_ipn_response": params,
-                                "failure_reason": f"VNPay response code: {response_code}",
-                            },
-                        )
-
-                    await session.commit()
-
-                    logger.warning(
-                        f"IPN: Payment failed for booking {booking_id}, response code: {response_code}"
-                    )
-                    return {
-                        "RspCode": "00",
-                        "Message": "Confirm Success",  # Still return success to VNPay as we processed it
-                    }
+                await session.commit()
+                return {"RspCode": "00", "Message": "Confirm Success"}
 
             except Exception as e:
                 await session.rollback()
                 logger.error(f"Error processing VNPay IPN callback: {e}")
                 return {"RspCode": "99", "Message": "Unknown error"}
+
+    async def _confirm(self, session, booking_id, transaction_no, now) -> None:
+        await self._booking_repository.update(
+            booking_id,
+            session,
+            status=BookingStatus.PAID.value,
+            paid_at=now,
+            payment_reference=transaction_no,
+        )
+        seats = await self._booking_seat_repository.get_booking_seats_by_booking_id(
+            booking_id, session
+        )
+        for seat in seats:
+            await self._booking_seat_repository.update(
+                seat.id,
+                session,
+                purchased_at=now,
+                ticket_code=seat.generate_ticket_code(),
+            )
+
+    async def _release(self, session, booking_id) -> None:
+        """Payment failed: cancel the booking and free its seats."""
+        await self._booking_repository.update(
+            booking_id, session, status=BookingStatus.CANCELLED.value
+        )
+        seats = await self._booking_seat_repository.get_booking_seats_by_booking_id(
+            booking_id, session
+        )
+        for seat in seats:
+            await self._booking_seat_repository.update(seat.id, session, active=False)

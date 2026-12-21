@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional, Any
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.exceptions.booking_exceptions import (
@@ -9,6 +9,8 @@ from src.domain.exceptions.booking_exceptions import (
     BookingDeletionFailedException,
 )  # Need to create this exception file
 from src.domain.enums.booking_status import BookingStatus
+from src.domain.enums.payment_status import PaymentStatus
+from src.infrastructure.database.models.payment_entity import PaymentEntity
 from src.domain.models.booking import Booking
 from src.domain.repositories.booking_repository import BookingRepository
 from src.infrastructure.database.models.booking_entity import BookingEntity
@@ -177,11 +179,23 @@ class BookingRepositoryImpl(BookingRepository):
         session: AsyncSession,
         cutoff: datetime,
         showtime_id: Optional[str] = None,
+        payment_cutoff: Optional[datetime] = None,
+        max_cutoff: Optional[datetime] = None,
     ) -> int:
         stale = select(BookingEntity.id).where(
             BookingEntity.status == BookingStatus.CREATED.value,
             BookingEntity.created_at < cutoff,
         )
+        if payment_cutoff is not None:
+            paying = select(PaymentEntity.booking_id).where(
+                PaymentEntity.status == PaymentStatus.PENDING.value,
+                PaymentEntity.created_at >= payment_cutoff,
+            )
+            not_paying = BookingEntity.id.notin_(paying.scalar_subquery())
+            if max_cutoff is not None:
+                # hard cap: repeated payment attempts cannot extend a hold forever
+                not_paying = or_(not_paying, BookingEntity.created_at < max_cutoff)
+            stale = stale.where(not_paying)
         if showtime_id is not None:
             stale = stale.where(
                 BookingEntity.id.in_(
