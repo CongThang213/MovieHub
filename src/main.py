@@ -1,12 +1,10 @@
 from contextlib import asynccontextmanager
 
-import requests
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
 from config.logging_config import logger
 from src.containers import AppContainer
-from src.domain.enums.account_type import AccountType
 from src.domain.exceptions.app_exception import AppException
 from src.interface.endpoints.exception_handler import (
     app_exception_handler,
@@ -104,42 +102,6 @@ async def lifespan(app: FastAPI):
         logger.info("Initializing Redis connection")
         redis_service = container.redis.redis_service()
         await redis_service.connect()
-
-        ### FIREBASE TOKEN GENERATION ###
-        try:
-            from firebase_admin import auth
-
-            admin_email = "admin@seatsync.com"
-            admin_user = auth.get_user_by_email(admin_email)
-            auth.set_custom_user_claims(
-                admin_user.uid, {"account_type": AccountType.ADMIN}
-            )
-            logger.info(
-                f"Set custom claim 'account_type: ADMIN' for user {admin_email}"
-            )
-        except Exception as e:
-            logger.error(f"Failed to set custom claim for admin user: {e}")
-
-        try:
-            # Instead of custom token, use sign in with email/password
-            resp = requests.post(
-                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyC2dUIigOCMmmW8ZwJ7uVcKwB9LhHeGgBo",
-                json={
-                    "email": "admin@seatsync.com",
-                    "password": "admin123",
-                    "returnSecureToken": True,
-                },
-            )
-
-            response_json = resp.json()
-            id_token = response_json.get("idToken")
-            if id_token:
-                print(f"Bearer {id_token}")
-            else:
-                logger.error(f"Missing idToken in response: {response_json}")
-        except Exception as e:
-            logger.error(f"Error during Firebase authentication: {e}")
-        ### END FIREBASE TOKEN GENERATION ###
 
         # Store container in app instance for access in routes
         app.container = container
