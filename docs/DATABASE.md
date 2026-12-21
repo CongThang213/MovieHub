@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu MovieHub
 
-PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 9 migration trong `migrations/versions/`.
+PostgreSQL 16, 26 bảng nghiệp vụ (+ `alembic_version`), 10 migration trong `migrations/versions/`.
 Tài liệu này được đối chiếu với `\d` trên database test thật (đã chạy `alembic upgrade head`),
 không chỉ dựa vào model. Kiểu cột: `id` là `varchar` (chuỗi); `users.id` là chuỗi chứa UUID do server sinh.
 
@@ -94,7 +94,7 @@ Giá trị `payments.status`: `pending`, `success`, `completed`, `failed`, `refu
 | `booking_seats` | **`UNIQUE (showtime_id, seat_id) WHERE active`** (`uq_booking_seats_active_showtime_seat`) | Một ghế trong một suất chỉ có tối đa 1 dòng "đang giữ/đã bán". |
 | `booking_seats` | FK → `bookings`, `seats`, `showtimes`; index theo booking/seat/showtime | |
 | `bookings` | FK `user_id`, `voucher_id`, `payment_method_id`; index `(status, created_at)` | Index theo trạng thái + thời gian tạo. |
-| `showtimes` | FK `hall_id`, `film_id`, `film_format_id`; index `start_time` | **Không có** ràng buộc chống trùng giờ chiếu trong cùng phòng (tôi chưa kiểm tra tầng ứng dụng có chặn hay không). |
+| `showtimes` | **`EXCLUDE USING gist (hall_id WITH =, tsrange(start_time, end_time) WITH &&)`** (`ex_showtimes_no_overlap`); FK `hall_id`, `film_id`, `film_format_id`; index `start_time` | Một phòng không có hai suất chiếu chồng giờ (khoảng nửa mở `[start, end)`, nên suất sau có thể bắt đầu đúng lúc suất trước kết thúc). Cần extension `btree_gist`. |
 | `payments` | FK `booking_id`, `payment_method_id`; index `booking_id` | **Không có** unique trên `external_txn_id`. |
 | `users` | **`UNIQUE (lower(email))`** (`uq_users_email_lower`) | Email không phân biệt hoa thường. |
 | `seat_rows`, `seats` | FK `ON DELETE CASCADE` (hall→rows→seats) | Xóa phòng thì xóa luôn sơ đồ ghế. |
@@ -124,6 +124,9 @@ Kết quả đo: 20 request đồng thời → luôn đúng 1×201 + 19×409; kh
   `users.is_active`; đổi `users.id` cũ sang UUID và cập nhật mọi FK (bookings, film_reviews, `images.owner_id`).
 - `c4e8a1d7f2b6`: thêm unique `lower(email)`. Schema gốc **không có** unique cho `users.email`
   dù model khai báo `unique=True` (phát hiện qua test đăng ký đồng thời).
+- `d5a9b3c1e7f8`: exclusion constraint chống chồng giờ chiếu. Use case đã có kiểm tra trước khi insert nhưng đó là
+  check-then-insert nên bị race: 10 request đồng thời cùng tạo suất chồng giờ làm xuất hiện nhiều hơn 1 suất trong
+  3/5 lần chạy; sau khi thêm constraint, 6/6 lần chạy đúng 1×201 + 9×409.
 - Enum `account_type` chỉ còn `CUSTOMER`, `ADMIN` (đã bỏ `STAFF`).
 
 Cả hai đường nâng cấp (database mới và database schema cũ có dữ liệu) đều có test trong `tests/test_migrations.py`.

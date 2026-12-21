@@ -13,19 +13,20 @@ Backend đặt vé xem phim viết bằng **Python / FastAPI**, theo kiến trú
 
 ## Điểm chính
 
-- **108 endpoint HTTP** (+1 WebSocket), 26 bảng, 111 use case, 9 migration.
+- **108 endpoint HTTP** (+1 WebSocket), 26 bảng, 111 use case, 10 migration.
 - **Chống đặt trùng ghế ở tầng database**: unique index một phần
   `(showtime_id, seat_id) WHERE active` trên `booking_seats`; người thua nhận `409`.
   Giải thích: [docs/DATABASE.md](docs/DATABASE.md).
 - **Giữ ghế có thời hạn**: booking chưa thanh toán giữ ghế `BOOKING_HOLD_MINUTES` phút (mặc định 15),
   hết hạn khi đặt vé + job nền mỗi 60 giây. Nếu khách đã bắt đầu thanh toán (payment `pending`), ghế được giữ thêm
   `BOOKING_PAYMENT_GRACE_MINUTES` phút (mặc định 15), tối đa `hold + grace` kể từ lúc đặt.
+- **Suất chiếu không chồng giờ trong cùng phòng**, được đảm bảo bằng exclusion constraint của PostgreSQL (check ở tầng ứng dụng bị race).
 - **IPN VNPay idempotent**: nhận trùng/đồng thời chỉ xử lý một lần; thanh toán thành công sau khi booking đã hết hạn
   được đánh dấu `needs_refund` (chưa có cơ chế hoàn tiền).
 - **Xác thực JWT tự viết**: access 15 phút, refresh xoay vòng + phát hiện dùng lại, blacklist Redis,
   bcrypt, rate limit bằng Redis. Vai trò đọc từ DB mỗi request. Xem [docs/AUTH.md](docs/AUTH.md).
 - **RBAC mặc định từ chối**; booking/payment chỉ chủ sở hữu hoặc admin xem được.
-- **138 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
+- **141 test tự động** (pytest, database test riêng), gồm 20 request đồng thời đặt một ghế và test migration
   (DB mới và DB schema cũ có dữ liệu). CI bằng GitHub Actions (ruff + pytest).
 
 ## Chạy thử nhanh (Docker)
@@ -84,7 +85,7 @@ flowchart LR
 | `src/application` | 111 use case, DTO, service interface |
 | `src/infrastructure` | SQLAlchemy entity + repository, Redis, bảo mật JWT, VNPay, Cloudinary, MailerSend |
 | `src/interface` | FastAPI routes, schema, middleware xác thực/RBAC |
-| `migrations/` | Alembic (9 migration) |
+| `migrations/` | Alembic (10 migration) |
 
 Dependency injection bằng `dependency-injector`.
 
@@ -131,7 +132,7 @@ ruff check .
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `pytest -q` | 138 test pass (~57 giây, máy phát triển Windows 11) |
+| `pytest -q` | 141 test pass (~60 giây, máy phát triển Windows 11) |
 | 20 request đồng thời đặt cùng 1 ghế (3 ghế khác nhau) | mỗi lần đúng **1 × 201 và 19 × 409**; DB có đúng 1 dòng active |
 | Cùng thí nghiệm khi bỏ unique index (đối chứng) | **15** và **9** (trên 20) request cùng thành công cho 1 ghế |
 | Code gốc (trước khi sửa), 20 request đồng thời | **2** request cùng thành công cho 1 ghế |
